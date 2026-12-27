@@ -1,0 +1,68 @@
+import { isInt, parseInput, validDriver, type Driver } from './league'
+import type { Input } from './sim'
+export const clock = (last: number, now: number) => Math.max(0, Math.ceil(30 - (now - last) / 1000))
+export const stalled = (last: number, now: number) => now - last > 1800
+export class Grid {
+  members = new Map<string, { seats: number[]; pad: boolean; last: number }>()
+  values = new Map<number, { t: number; x: Input }>()
+  drivers: Driver[]
+  constructor(public local: Driver[]) {
+    this.drivers = local.slice()
+  }
+  take(peer: string, choices: unknown, pad?: number, restore?: number[]) {
+    if (this.members.has(peer) || !Array.isArray(choices)) return null
+    const taken = [...this.members.values()].flatMap((m) => m.seats)
+    let seats: number[]
+    if (pad !== undefined) {
+      if (!isInt(pad, this.local.length - 1) || choices.length || taken.includes(pad)) return null
+      seats = [pad]
+    } else {
+      if (!isInt(choices.length, 4, 1) || !choices.every((d) => validDriver(d) && !d.ai)) return null
+      const ids = restore ?? choices.map((_, i) => this.drivers.length + i)
+      if (
+        ids.length !== choices.length ||
+        new Set(ids).size !== ids.length ||
+        ids.some((id) => !isInt(id, 11, this.local.length) || taken.includes(id))
+      )
+        return null
+      seats = ids
+      seats.forEach((s, i) => (this.drivers[s] = choices[i]))
+    }
+    this.members.set(peer, { seats, pad: pad !== undefined, last: -1 })
+    return seats
+  }
+  feed(peer: string, inputs: unknown, seq: unknown, time: number) {
+    const m = this.members.get(peer)
+    if (
+      !m ||
+      !isInt(seq, Number.MAX_SAFE_INTEGER) ||
+      seq <= m.last ||
+      !Array.isArray(inputs) ||
+      inputs.length !== m.seats.length
+    )
+      return
+    const checked = inputs.map(parseInput)
+    if (checked.some((i) => !i)) return
+    m.last = seq
+    m.seats.forEach((id, i) => this.values.set(id, { x: checked[i]!, t: time }))
+  }
+  at(id: number, now: number) {
+    const v = this.values.get(id)
+    return v && now - v.t < 450 ? v.x : undefined
+  }
+  remove(peer: string) {
+    const m = this.members.get(peer)
+    if (!m) return
+    for (const id of m.seats) this.values.delete(id)
+    this.members.delete(peer)
+  }
+  // Compact departed guests only before a race. During a cup seat numbers are immutable.
+  compact() {
+    const d = this.local.slice()
+    this.members.forEach((m) => {
+      if (!m.pad) m.seats = m.seats.map((i) => d.push(this.drivers[i]) - 1)
+    })
+    this.values.clear()
+    this.drivers = d
+  }
+}

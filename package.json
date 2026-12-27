@@ -1,0 +1,39 @@
+{
+  "name": "triworld-kart",
+  "version": "1.0.0",
+  "description": "三界卡丁車 • Triworld Kart",
+  "author": "River-Ye",
+  "private": true,
+  "type": "module",
+  "main": "mac/main.cjs",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build --base=./ && node scripts/offline.mjs",
+    "test": "node --import tsx --test tests/*.test.*",
+    "mac": "npm run build && node scripts/mac.mjs",
+    "preview": "vite preview --host 127.0.0.1",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "6.0.1",
+    "fflate": "0.8.4",
+    "idb-keyval": "6.3.0",
+    "jsqr": "1.4.0",
+    "lucide": "1.96.0",
+    "qrcode": "1.5.4",
+    "three": "0.188.0",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/qrcode": "1.5.6",
+    "@types/three": "0.188.0",
+    "electron": "45.8.2",
+    "prettier": "3.10.3",
+    "tsx": "4.23.16",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}
