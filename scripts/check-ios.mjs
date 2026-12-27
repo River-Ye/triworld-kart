@@ -28,6 +28,8 @@ const types = {
   woff2: 'font/woff2',
   svg: 'image/svg+xml',
   png: 'image/png',
+  wav: 'audio/wav',
+  mp3: 'audio/mpeg',
 }
 const entry = readFileSync(join(root, 'index.html'), 'utf8')
 const files = new Map(
@@ -35,7 +37,7 @@ const files = new Map(
     .filter(
       (e) =>
         e.isFile() &&
-        /^[a-zA-Z0-9_-]+\.(js|css|woff2|svg|png)$/.test(e.name) &&
+        /^[a-zA-Z0-9_-]+\.(js|css|woff2|svg|png|wav|mp3)$/.test(e.name) &&
         (e.parentPath === root || e.parentPath === join(root, 'assets')),
     )
     .map((e) => {
@@ -60,6 +62,15 @@ async function probe(id, endpoint) {
     await until(() => button('solo'), 'home')
     result.build = find('footer small').textContent
     result.touch = navigator.maxTouchPoints
+    // Synthetic clicks cannot unlock Safari audio. Verify real decoding of
+    // the bundled assets separately from the gesture-based Chrome tests.
+    const decoded = (result.decoded = [])
+    const decode = AudioContext.prototype.decodeAudioData
+    AudioContext.prototype.decodeAudioData = async function (...args) {
+      const clip = await decode.apply(this, args)
+      decoded.push(Number(clip.duration.toFixed(2)))
+      return clip
+    }
     click('solo')
     await until(() => find('.roster img') || find('#toast').innerText.includes('WebGL'), 'portraits')
     result.roster = document.querySelectorAll('.tile').length
@@ -73,6 +84,10 @@ async function probe(id, endpoint) {
     result.track = find('.routeTile.selected strong').innerText
     click('go')
     await until(() => find('.speed') && parseInt(find('.speed').innerText) > 0, 'driving')
+    await until(() => decoded.length === 4, 'audio decode')
+    decoded.sort((a, b) => a - b)
+    if (![0.26, 0.57, 0.72, 53.33].every((s, i) => Math.abs(decoded[i] - s) < 0.09))
+      throw Error('audio duration')
     result.speed = find('.speed').innerText
     result.keys = [...document.querySelectorAll('[data-press]')].map((k) => {
       const r = k.getBoundingClientRect()

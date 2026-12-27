@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { cpus } from 'node:os'
 import { chromium, expect } from '@playwright/test'
 import { start } from '../mac/server.cjs'
+import { observeAudio, checkStartAudio } from './audio-probe.mjs'
 
 const phone = { viewport: { width: 390, height: 720 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true }
 const act = (p, name) => p.locator('[data-act="' + name + '"]')
@@ -75,6 +76,7 @@ async function match(local, url) {
   async function tab(mobile) {
     const p = await browser.newPage(mobile ? phone : { viewport: { width: 960, height: 540 } })
     pages.push(p)
+    await p.addInitScript(observeAudio)
     // Limit frame requests only during racing. Preserve real input/update timers
     // and WebRTC. This is a functional test, not a performance benchmark.
     await p.addInitScript(
@@ -130,10 +132,11 @@ async function match(local, url) {
         await check(p.locator('#game')).toBeVisible()
         await check(p.locator('.cam .pos small')).toHaveText(Array(i === 0 ? local : 1).fill('/ 12'))
         await check(p.locator('.cam .lap').first()).toContainText(/\d+:\d{2}\.\d{2}/)
+        await checkStartAudio(p)
         if (i || local === 1) await check(p.locator('.cam .speed')).toHaveText(/^[1-9]\d* km\/h$/)
       }),
     )
-    console.log(label, 'all racing, mobile acceleration verified')
+    console.log(label, 'all racing, music, countdown and mobile acceleration verified')
     if (!ranksOnly) return
     phase = 'pause and ranks'
     await action(host, 'pause')

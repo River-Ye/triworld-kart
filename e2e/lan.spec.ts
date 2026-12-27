@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { observeAudio, checkStartAudio } from '../scripts/audio-probe.mjs'
 
 const act = (p: Page, id: string) => p.locator('[data-act="' + id + '"]')
 const rank = (p: Page) => p.locator('.cam .pos em')
@@ -119,6 +120,7 @@ test('a paired mobile controller can drive P1 on the host using held touchscreen
     viewport: { width: 844, height: 390 },
   })
   try {
+    await phone.addInitScript(observeAudio)
     await openRoom(host, phone, true)
     await act(host, 'padInvite:0').click()
     await act(phone, 'pad').tap()
@@ -154,6 +156,7 @@ test('a paired mobile controller can drive P1 on the host using held touchscreen
     await act(host, 'start').click()
     await expect(lap(host)).toContainText(/\d+:\d{2}\.\d{2}/)
     await expect(speed(host)).toHaveText('0 km/h')
+    await checkStartAudio(phone)
     const button = phone.locator('[data-press="gas"]')
     await expect(button).toBeInViewport()
     const box = await button.boundingBox()

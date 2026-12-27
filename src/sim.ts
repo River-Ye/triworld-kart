@@ -607,11 +607,20 @@ function pickups(s: State, t: Track, c: Car, i: number, observe?: ItemObserver) 
   c.pickup = arena ? 3.1 : 1.1
 }
 
-function wallsAndTiming(s: State, t: Track, c: Car, i: number, dt: number, input: Input) {
+function wallsAndTiming(
+  s: State,
+  t: Track,
+  c: Car,
+  i: number,
+  dt: number,
+  input: Input,
+  wall?: (i: number) => void,
+) {
   const n = t.points.length
   if (t.radius) {
     const d = Math.hypot(c.x, c.z)
     if (d > t.radius - 1) {
+      wall?.(i)
       c.x *= (t.radius - 1) / d
       c.z *= (t.radius - 1) / d
       c.speed *= 0.89
@@ -647,6 +656,7 @@ function wallsAndTiming(s: State, t: Track, c: Car, i: number, dt: number, input
   const side = (c.x - p.x) * x + (c.z - p.z) * z
   const edge = t.width / 2 - 1
   if (abs(side) > edge) {
+    wall?.(i)
     const over = side - Math.sign(side) * edge
     c.x -= x * over
     c.z -= z * over
@@ -758,6 +768,7 @@ export function step(
   dt: number,
   contact?: (a: number, b: number) => void,
   observe?: ItemObserver,
+  wall?: (i: number) => void,
 ): void {
   if (s.done) return
   s.frame++
@@ -816,7 +827,7 @@ export function step(
     }
     c.held = input.use
     drive(c, driver.style, input, t.radius ? undefined : frames[s.config.track][c.at].angle, dt)
-    wallsAndTiming(s, t, c, i, dt, input)
+    wallsAndTiming(s, t, c, i, dt, input, wall)
     pickups(s, t, c, i, observe)
   }
   for (let i = 0; i < s.cars.length; i++)

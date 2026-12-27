@@ -1,4 +1,5 @@
 import { _electron as electron, expect } from '@playwright/test'
+import { observeAudio, checkStartAudio } from './audio-probe.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -19,6 +20,7 @@ try {
   })
   const page = await app.firstWindow()
   page.on('pageerror', (err) => errors.push(err.message))
+  await page.addInitScript(observeAudio)
   await page.reload()
   const click = async (k) => page.locator('[data-act="' + k + '"]').click()
   await expect(page.locator('.brand')).toBeVisible()
@@ -34,6 +36,7 @@ try {
   for (const k of ['ArrowUp', 'KeyW', 'KeyI', 'KeyT']) await page.keyboard.down(k)
   for (const el of await page.locator('.cam .speed').all())
     await expect(el).toHaveText(/^[1-9]\d+ km\/h/, { timeout: 25000 })
+  await checkStartAudio(page)
   await page.keyboard.press('Escape')
   await click('quit')
   await click('profile')
@@ -43,7 +46,9 @@ try {
   await expect(page.locator('[data-field="save"] option')).toHaveCount(2)
   expect(external).toEqual([])
   expect(errors).toEqual([])
-  console.log('PASS • bundled assets, four local drivers, keyboard acceleration, local save, offline reload')
+  console.log(
+    'PASS • bundled assets, music, countdown, four local drivers, keyboard acceleration, local save, offline reload',
+  )
 } finally {
   await app.close()
   await rm(tmp, { recursive: true, force: true })

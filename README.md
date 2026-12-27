@@ -41,6 +41,12 @@
 4. **手機或瀏覽器開房**　各自先完整載入 HTTPS 遊戲頁。朋友掃房主的邀請碼，房主再掃朋友的回覆碼。若 QR 包含多幀請保持鏡頭穩定直到完整讀取。可改用「讀取 QR 截圖」。每支手機獨立參賽時，12 人最少需 22 次掃描。沒有外部訊號、STUN 或 TURN 服務，訪客網路隔離可能讓裝置無法直連。
 5. 房主失聯時比賽停下，從最後有效狀態起最多等 30 秒。若無法恢復，開啟「區網對戰」接續最近盃賽，手動重組原席位。已確認的站次會保留，中斷站重跑。原 P1 的積分由新房主的第一席接手，重建時請協調席次。單場需重開。
 
+## 音樂與音效
+
+首頁右上角、比賽暫停選單和手機手把都可分開切換喇叭（音效）與音符（背景音樂）。第一次操作後啟用音訊，配樂從比賽開始循環。設定各自保存在這個裝置的瀏覽器或 App。房主暫停時，所有玩家跟著靜音。加入者打開選單時，比賽照常進行。
+
+車輛相撞或撞牆會發出撞擊聲。道具命中時，攻擊者與被擊中的玩家都聽得到，護盾擋擊則有獨立提示。分割畫面的各席共用一組混音。房主只同步短時間內的賽事事件，裝置在本地播放並去除重複提示。手機手把只接收對應席位的音效事件與車速。
+
 ## 離線與備份
 
 - 網站首次載入後會在允許 Service Worker 的瀏覽器快取同版本的遊戲資源。等「離線資源就緒」再中斷外網。瀏覽器若清除快取，需重新連線。更新時請關閉這個遊戲的所有分頁再開啟。
@@ -70,6 +76,7 @@ node scripts/check-mac.mjs
 ```sh
 node --import tsx scripts/matrix.ts test-results/simulation
 node scripts/check-render.mjs test-results/render
+node scripts/check-audio.mjs
 node scripts/check-devices.mjs
 node scripts/check-ios.mjs SE Phone15 Air
 node scripts/check-party.mjs 4 --ranks
@@ -78,15 +85,17 @@ node scripts/check-party.mjs 1 --ranks
 
 - 模擬核心負責交叉測試所有車手、駕駛風格、賽道和規則，另跑越界等極端操作。結果存於 JSON 與逐車 CSV。
 - 渲染測試用 Chrome 檢查 3D 場景、頭像、分割鏡頭、畫布尺寸和資源回收。加上 `--bench-only` 可單獨量測。請一次執行一項測試，避免系統負載影響計時。
+- 音訊測試使用兩個 Chrome 環境連線互射、取箱並撞車，透過 Web Audio 量測事件音、音樂及暫停時的輸出，不錄製系統聲音。
 - 裝置測試讀取 `dist/`，依不同視窗尺寸、像素比、觸控與鍵盤走過 40 組選單與比賽流程。加上 `--quick` 可抽測排版。觸控模擬不包含實體手機的熱降頻和感應器精度。
-- Safari 測試需要 Xcode 及相符的 iOS 模擬器執行環境。上例指定 iOS 17.0，另可選 `Pro`（26.5）、`iPad`（27.3）。腳本會建立臨時裝置、用頁面程式選角和起跑，核對速度及按鍵位置，最後移除該次建立的模擬器。
+- Safari 測試需要 Xcode 及相符的 iOS 模擬器執行環境。上例指定 iOS 17.0，另可選 `Pro`（26.5）、`iPad`（27.3）。腳本會建立臨時裝置、用頁面程式選角和起跑，核對音檔解碼、速度及按鍵位置，最後移除該次建立的模擬器。
 - 兩場 12 人測試使用獨立 Chrome 環境，經 QR 圖檔與 WebRTC 配對。分別模擬 4 人同機加 8 個訪客，以及手機開房加 11 個訪客。這些結果驗證同步，不代表 12 支實體手機在無線環境中的幀率或延遲。
 
 | 模組 | 內容 |
 | --- | --- |
 | `src/sim.ts` | 固定 60 Hz 模擬、賽道控制點、AI、碰撞與比賽結果 |
 | `src/view.ts`、`src/drivers.ts` | Three.js 角色模型、分割鏡頭及場景 |
-| `src/controls.ts`、`src/ui.ts` | 控制器、引擎與提示音效、選單與賽中資訊 |
+| `src/controls.ts`、`src/ui.ts` | 控制器、選單與賽中資訊 |
+| `src/audio.ts`、`src/race-audio.ts`、`src/pad-audio.ts` | 混音、比賽音效事件與手機手把播放 |
 | `src/league.ts`、`src/room.ts` | 盃賽、進度驗證、玩家與控制器席位 |
 | `src/main.ts`、`src/net.ts` | 遊戲流程、狀態同步、QR 配對與連線 |
 | `mac/` | Electron 沙箱、私人網路開房與本機存檔 |
@@ -97,4 +106,4 @@ node scripts/check-party.mjs 1 --ranks
 
 推送 main 會執行單元測試、建置與 Chrome 核心流程，再由 GitHub Actions 發布 Pages。要退回舊版可在 main 上還原異常變更並重新部署，再從同一提交重建 Mac 版。更新前請先匯出備份。
 
-原創 3D 車手、賽道和場景由程式生成。封面是為本作以 ImageGen 製作的原創插畫。字型、圖示及其他相依套件資訊見 [第三方聲明](public/NOTICES.txt)。
+原創 3D 車手、賽道和場景由程式生成。封面是為本作以 ImageGen 製作的原創插畫。原創配樂《Overdrive》及碰撞、命中與護盾音效用 OpenAI Sound 產生，再剪輯、調整音量與製作循環。字型、圖示及其他相依套件資訊見 [第三方聲明](public/NOTICES.txt)。

@@ -1379,3 +1379,49 @@ body:has(.playing .hud:not(.split1) ~ .touch) #game,
     font-size: 12px;
   }
 }
+
+.audio-row,
+.pad-audio {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+.pad-audio {
+  margin-top: 10px;
+}
+.audio-option {
+  flex: 1;
+  padding: 8px;
+  gap: 6px;
+  font-size: 16px;
+}
+.audio-option svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+.audio-option[aria-pressed='false'] {
+  background: #0c2140;
+  color: #bfccdc;
+}
+.icon[data-act='music'][aria-pressed='false'] {
+  position: relative;
+  color: #b9c9da;
+}
+.icon[data-act='music'][aria-pressed='false']::after {
+  content: '';
+  position: absolute;
+  width: 64%;
+  height: 3px;
+  background: #ffb39b;
+  box-shadow: 0 0 0 2px #0b2352;
+  border-radius: 4px;
+  transform: rotate(45deg);
+}
+@media (max-width: 350px) {
+  .tools {
+    gap: 5px;
+  }
+  .tools .about-trigger {
+    padding: 0 9px;
+  }
+}

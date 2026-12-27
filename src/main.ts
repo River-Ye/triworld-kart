@@ -2,11 +2,14 @@ import '@fontsource/barlow-condensed/latin-900-italic.css'
 import './style.css'
 import { get, update } from 'idb-keyval'
 import { drivers } from './drivers'
-import { tracks, createRace, step, type Mode, type State } from './sim'
+import { tracks, createRace, type Mode, type State } from './sim'
 import { View } from './view'
 import { Network, hasInvite } from './net'
 import { Grid, clock, stalled } from './room'
-import { AudioFX, Controls, guides, touchDevice, empty } from './controls'
+import { AudioFX } from './audio'
+import { RaceAudio, AudioCursor, forPad } from './race-audio'
+import { PadAudio } from './pad-audio'
+import { Controls, guides, touchDevice, empty } from './controls'
 import {
   teamTotal,
   uid,
@@ -149,8 +152,16 @@ let cup: Cup | undefined,
   lastHost = 0,
   seq = 0,
   waiting = false,
-  showTouch = touchDevice(),
-  sound = true
+  showTouch = touchDevice()
+let raceAudio = new RaceAudio(),
+  cursor = new AudioCursor(),
+  audioRound = 0,
+  padAudio = new PadAudio(fx)
+function audioButton(key: 'sound' | 'music', wide = false) {
+  const label = key === 'sound' ? '音效' : '音樂'
+  const iconName = key === 'music' ? 'Music' : fx.sound ? 'Volume2' : 'VolumeX'
+  return `<button type="button" data-act="${key}" class="${wide ? 'audio-option' : 'icon'}" aria-label="${label}" aria-pressed="${fx[key]}" title="${label}${fx[key] ? '開啟' : '關閉'}">${ic(iconName)}${wide ? label + (fx[key] ? '開' : '關') : ''}</button>`
+}
 let seatsForSaves: number[] = []
 const seatProfile = (i: number) => db.list[seatsForSaves[i]] ?? profile
 let committed = false,
@@ -185,7 +196,7 @@ function stopRace() {
   paused = false
   controls.enabled = false
   controls.clear()
-  fx.engine()
+  fx.stop()
   canvas.hidden = true
   dialog.close()
 }
@@ -198,6 +209,7 @@ function leave() {
   assigned = []
   grid = new Grid([])
   lastHost = 0
+  padAudio = new PadAudio(fx)
   cup = undefined
   resuming = false
   committed = false
@@ -209,7 +221,7 @@ function home() {
   leave()
   scene(
     'home',
-    `<div class="tools"><button class="about-trigger" data-act="about" aria-haspopup="dialog">遊戲介紹</button>${icon('sound', sound ? 'Volume2' : 'VolumeX', '音效') + icon('help', 'HelpCircle', '操作說明') + icon('fullscreen', 'Maximize', '全螢幕')}</div>
+    `<div class="tools"><button class="about-trigger" data-act="about" aria-haspopup="dialog">遊戲介紹</button>${audioButton('sound') + audioButton('music') + icon('help', 'HelpCircle', '操作說明') + icon('fullscreen', 'Maximize', '全螢幕')}</div>
  <div class="splash">
  <div class="brand"><h1><span>三界</span>卡丁車</h1><div>${flag} TRIWORLD KART ${flag}</div></div>
  <div class="menus">${homeButton('solo', 'Flag', '單人競速', '1P') + homeButton('local', 'Users', '本機多人', '2–4P') + homeButton('lan', 'Wifi', '區網對戰', '12P') + homeButton('profile', 'Trophy', '職涯收藏', '')}</div>
@@ -563,6 +575,7 @@ function receiveHost(m: Record<string, unknown>) {
   if (!assigned.length) return
   if (m.k === 'ping' && (!game || committed)) {
     lastHost = now
+    if (kind === 'pad' && m.idle === true) fx.stop()
     return
   }
   if (m.k === 'regroup' && game) {
@@ -573,7 +586,10 @@ function receiveHost(m: Record<string, unknown>) {
     lobby()
     return
   }
-  if (kind === 'pad') return
+  if (kind === 'pad') {
+    if (padAudio.receive(m)) lastHost = now
+    return
+  }
   if (
     m.k === 'lobby' &&
     !game &&
@@ -611,7 +627,11 @@ function receiveHost(m: Record<string, unknown>) {
     }
     lastHost = now
     game = m.s
+    if (!paused && m.paused === true) fx.stop()
     paused = m.paused === true
+    const cues = cursor.read(m.audio, game.frame, assigned)
+    if (!paused) fx.cues(cues)
+    forwardAudio(game, m.audio, m.commit === true && game.done)
     if (game.done) {
       network?.send(server, { k: 'ready', key: c.key, round: c.index })
       if (m.commit === true && !committed) results()
@@ -623,7 +643,7 @@ function padScreen() {
   controls.count = 1
   scene(
     'pad',
-    `<div class="bar">${back('quit')}<h2>P${padSlot + 1} · 手機手把</h2>${icon('tilt', 'Smartphone', '感應轉向') + b('auto', controls.auto ? '自動油門 ✓' : '手動油門')}</div><strong class="center">${ic('Gamepad2')} 已連線</strong>${touchControls()}`,
+    `<div class="bar">${back('quit')}<h2>P${padSlot + 1} · 手機手把</h2>${icon('tilt', 'Smartphone', '感應轉向') + b('auto', controls.auto ? '自動油門 ✓' : '手動油門')}</div><div class="center"><strong>${ic('Gamepad2')} 已連線</strong><div class="pad-audio">${audioButton('sound') + audioButton('music')}</div></div>${touchControls()}`,
   )
 }
 function localInputs() {
@@ -721,9 +741,28 @@ let accumulated = 0,
   doneAt = 0,
   lastPaint = 0
 const acknowledged = new Set<string>()
+function forwardAudio(s: State, audio: unknown, done: boolean) {
+  // Pads can belong to the host or a guest's local split screen.
+  for (const [peer, m] of grid.members) {
+    if (!m.pad) continue
+    const seat = assigned[m.seats[0]]
+    if (!s.cars[seat]) continue
+    network?.send(peer, {
+      k: 'audio',
+      round: audioRound,
+      frame: s.frame,
+      speed: Math.min(80, Math.round(Math.abs(s.cars[seat].speed))),
+      paused,
+      done,
+      audio: forPad(audio, s.frame, seat),
+    })
+  }
+}
 function broadcast() {
   if (!game || !cup || server) return
-  tell({ k: 'snap', s: game, cup, paused, commit: committed })
+  const audio = raceAudio.recent(game.frame)
+  tell({ k: 'snap', s: game, cup, paused, commit: committed, audio })
+  forwardAudio(game, audio, committed)
 }
 function preserve(c: Cup) {
   if (c.stages.length <= 1) return
@@ -735,6 +774,9 @@ function startView(s: State) {
   stopRace()
   if (!renderer()) return
   game = s
+  raceAudio = new RaceAudio()
+  cursor = new AudioCursor()
+  audioRound++
   committed = false
   doneAt = 0
   acknowledged.clear()
@@ -763,6 +805,7 @@ function observe(t: number) {
   }
   const stale = stalled(lastHost, t)
   if (stale) {
+    if (!waiting) fx.stop()
     waiting = true
     say('等待房主重新連線　' + clock(lastHost, t) + ' 秒')
   } else if (waiting) {
@@ -780,10 +823,7 @@ function loop(t: number) {
   frame = requestAnimationFrame(loop)
   const delta = Math.min(0.15, (t - prev) / 1000)
   prev = t
-  if (server && observe(t)) {
-    fx.engine()
-    return
-  }
+  if (server && observe(t)) return
   const s = game
   if (!server && !paused && !s.done) {
     accumulated += delta
@@ -791,16 +831,11 @@ function loop(t: number) {
     if (accumulated >= 1 / 60) {
       const inputs = localInputs()
       for (let i = local.length; i < s.cars.length; i++) inputs.push(grid.at(i, t) ?? empty())
-      const tick = Math.ceil(-s.time),
-        before = s.cars[0].boost,
-        had = s.cars[0].item
       while (accumulated >= 1 / 60) {
-        step(s, inputs, 1 / 60)
+        raceAudio.step(s, inputs)
         accumulated -= 1 / 60
       }
-      if (tick !== Math.ceil(-s.time) && tick > 0) fx.beep(tick === 1 ? 970 : 510, 0.2)
-      if (!before && s.cars[0].boost) fx.beep(345, 0.2)
-      if (had !== s.cars[0].item) fx.beep(750, 0.1)
+      fx.cues(cursor.read(raceAudio.recent(s.frame), s.frame, assigned))
     }
   }
   if (!server && s.done && !committed) {
@@ -829,7 +864,8 @@ function loop(t: number) {
   if (paused || t - lastPaint > 55) {
     lastPaint = t
     updateHud(s, assigned)
-    fx.engine(paused ? 0 : s.cars[assigned[0]].speed)
+    if (!paused && !s.done) fx.drive(s.frame, Math.max(...assigned.map((i) => Math.abs(s.cars[i].speed))))
+    else if (s.done) fx.coast()
     if (s.done && !committed) say('正在確認各裝置的成績…')
   }
 }
@@ -837,7 +873,7 @@ async function results() {
   if (!cup || !game || committed) return
   committed = true
   controls.enabled = false
-  fx.engine()
+  fx.coast()
   fx.beep(950, 0.35)
   dialog.close()
   cancelAnimationFrame(frame)
@@ -908,11 +944,14 @@ async function results() {
 }
 function pause() {
   if (!game || page !== 'playing' || committed) return
-  if (!server) paused = true
+  if (!server) {
+    paused = true
+    fx.stop()
+  }
   controls.enabled = false
   controls.clear()
   modal(`<h3>${server ? '比賽進行中' : '已暫停'}</h3><p>${tracks[game.config.track].name}　${modes[game.config.mode]}</p>
- ${next('close', '繼續比賽')}${b('auto', controls.auto ? '關閉自動油門' : '啟用自動油門', 'wide') + b('touch', showTouch ? '隱藏觸控鍵' : '顯示觸控鍵', 'wide') + b('quit', '回主選單', 'wide')}`)
+ ${next('close', '繼續比賽')}<div class="audio-row">${audioButton('sound', true) + audioButton('music', true)}</div>${b('auto', controls.auto ? '關閉自動油門' : '啟用自動油門', 'wide') + b('touch', showTouch ? '隱藏觸控鍵' : '顯示觸控鍵', 'wide') + b('quit', '回主選單', 'wide')}`)
 }
 function closeModal() {
   dialog.close()
@@ -934,7 +973,7 @@ setInterval(() => {
     })
   if (now - disconnectAt > 500) {
     disconnectAt = now
-    for (const [p, m] of grid.members) if (m.pad || !game || committed) network.send(p, { k: 'ping' })
+    if (!game || committed) for (const p of grid.members.keys()) network.send(p, { k: 'ping', idle: !game })
   }
 }, 33)
 setInterval(() => {
@@ -945,8 +984,6 @@ setInterval(() => {
 async function action(key: string) {
   const [a, value] = key.split(':'),
     i = Number(value)
-  fx.start()
-  if (a !== 'sound') fx.beep(425, 0.055)
   switch (a) {
     case 'solo':
     case 'local':
@@ -1190,10 +1227,18 @@ async function action(key: string) {
       closeModal()
       break
     case 'sound':
-      sound = !sound
-      fx.enabled = sound
-      home()
+    case 'music': {
+      fx.toggle(a)
+      const active = document.activeElement
+      for (const button of document.querySelectorAll<HTMLButtonElement>(`button[data-act="${a}"]`)) {
+        const wrapper = document.createElement('div')
+        wrapper.innerHTML = audioButton(a, button.classList.contains('audio-option'))
+        const updated = wrapper.firstElementChild as HTMLButtonElement
+        button.replaceWith(updated)
+        if (active === button) updated.focus({ preventScroll: true })
+      }
       break
+    }
     case 'fullscreen':
       if (document.fullscreenElement) await document.exitFullscreen()
       else if (document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen()
@@ -1203,12 +1248,21 @@ async function action(key: string) {
 }
 document.addEventListener('click', (e) => {
   const el = (e.target as Element).closest<HTMLButtonElement>('button[data-act]')
-  if (el)
-    void action(el.dataset.act!).catch((err) => {
-      console.error(err)
-      say('操作未完成，請重試。')
-    })
+  if (!el) return
+  const key = el.dataset.act!
+  fx.start()
+  void action(key).catch((err) => {
+    console.error(err)
+    say('操作未完成，請重試。')
+  })
+  if (key !== 'sound' && key !== 'music') fx.beep(425, 0.055)
 })
+// On mobile, a system interruption may suspend audio without leaving the race.
+function resumeRaceAudio() {
+  if (controls.enabled) fx.start()
+}
+window.addEventListener('keydown', resumeRaceAudio)
+window.addEventListener('pointerup', resumeRaceAudio)
 document.addEventListener('change', async (e) => {
   const el = e.target as HTMLSelectElement,
     v = Number(el.value)
@@ -1295,6 +1349,7 @@ window.addEventListener('keydown', (e) => {
 let hiddenAt = 0
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    fx.stop()
     hiddenAt = Date.now()
     if (!server && game && !network) pause()
   } else if (
@@ -1307,7 +1362,10 @@ document.addEventListener('visibilitychange', () => {
     lost()
   }
 })
-window.addEventListener('pagehide', () => network?.destroy())
+window.addEventListener('pagehide', () => {
+  fx.stop()
+  network?.destroy()
+})
 async function boot() {
   try {
     const file = localFile?.read()

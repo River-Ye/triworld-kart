@@ -1,6 +1,7 @@
 // Test production files with Chrome's real pointer events, CSS pixels and DPR emulation.
 // Override KART_BUILD to compare an older dist. The preview never listens on the LAN.
 import { chromium } from '@playwright/test'
+import { observeAudio, checkStartAudio } from './audio-probe.mjs'
 import { preview } from 'vite'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
@@ -110,6 +111,7 @@ async function scenario(i, [width, height, deviceScaleFactor, seats, touch = fal
     serviceWorkers: 'allow',
   })
   const page = await ctx.newPage()
+  if (!quick) await page.addInitScript(observeAudio)
   const track = i % 33,
     id = (i * 7 + 29) % 30
   const mode = track >= 30 ? 4 + (track % 2) : seats === 1 && i % 5 === 4 ? 6 : i === 28 ? 3 : i % 4
@@ -177,12 +179,15 @@ async function scenario(i, [width, height, deviceScaleFactor, seats, touch = fal
         null,
         { timeout: 12000 },
       )
+      await checkStartAudio(page)
       row.speed = await page.locator('.speed').allInnerTexts()
       row.issues.push(...(await page.evaluate(inspect, touch)).map((s) => 'moving ' + s))
     }
     if (row.issues.length || [0, 1, 7, 19, 24, 28, 30, 31, 37, 39].includes(i))
       await page.screenshot({ path: join(output, i + '-race.png'), scale: 'css' })
     await click('pause')
+    await click('music')
+    await click('sound')
     await click('quit')
     await act('solo').waitFor()
     row.home = true
