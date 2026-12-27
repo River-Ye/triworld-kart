@@ -188,3 +188,39 @@ test('a split-screen hit shows its source and item, then restores the driver lab
   await expect(label).toHaveText(original)
   await expect(p1.locator('.lap')).toContainText('1 分')
 })
+
+test('the public overview is readable on phones and leaves the race menu usable', async ({ page }) => {
+  const about = page.getByRole('button', { name: '遊戲介紹', exact: true })
+  for (const [width, height] of [
+    [1280, 800],
+    [320, 568],
+    [568, 320],
+    [844, 390],
+    [768, 1024],
+    [960, 540],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await expect(about).toBeInViewport()
+    const collisions = await about.evaluate((trigger) => {
+      const a = trigger.getBoundingClientRect()
+      return [...document.querySelectorAll('.brand,.tools .icon,.menu')]
+        .filter((el) => {
+          const b = el.getBoundingClientRect()
+          return (
+            Math.min(a.right, b.right) > Math.max(a.left, b.left) &&
+            Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)
+          )
+        })
+        .map((el) => el.className)
+    })
+    expect(collisions, width + ' × ' + height).toEqual([])
+    await about.click()
+    await expect(page.getByRole('article')).toContainText('日月潭晨光')
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('button', { name: '關閉遊戲介紹' })).toBeFocused()
+    await page.getByRole('button', { name: '回到主選單', exact: true }).click()
+    await expect(page.getByRole('article')).toBeHidden()
+  }
+  await act(page, 'solo').click()
+  await expect(about).toBeHidden()
+})

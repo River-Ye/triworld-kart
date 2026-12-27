@@ -7,14 +7,96 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
     />
     <meta name="theme-color" content="#102349" />
-    <meta name="description" content="三界卡丁車，橫跨台灣環島、天空群島和星際快遞的 3D 派對賽車遊戲。" />
+    <title>三界卡丁車 Triworld Kart｜免費 3D 多人賽車遊戲</title>
+    <meta
+      name="description"
+      content="免費玩三界卡丁車！選擇 30 位原創車手，挑戰日月潭、天空群島等 30 條賽道。支援單人 AI 道具賽、四人分割畫面和 12 人區網對戰，電腦與手機瀏覽器都能玩。"
+    />
+    <link rel="canonical" href="https://kart.riverye.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="zh_TW" />
+    <meta property="og:site_name" content="三界卡丁車" />
+    <meta property="og:title" content="三界卡丁車 Triworld Kart｜免費 3D 多人賽車遊戲" />
+    <meta
+      property="og:description"
+      content="從日月潭一路飆到星際！30 位車手、30 條賽道、7 種道具，手機與電腦都能參戰。"
+    />
+    <meta property="og:url" content="https://kart.riverye.com/" />
+    <meta property="og:image" content="https://kart.riverye.com/cover.png" />
+    <meta property="og:image:alt" content="三界卡丁車的原創車手在海岸賽道競速" />
+    <meta property="og:image:width" content="1672" />
+    <meta property="og:image:height" content="941" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="./wheel.svg" />
     <link rel="preload" as="image" href="./cover.png" />
-    <title>三界卡丁車｜TRIWORLD KART</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://kart.riverye.com/#site",
+            "url": "https://kart.riverye.com/",
+            "name": "三界卡丁車",
+            "alternateName": "Triworld Kart",
+            "inLanguage": "zh-Hant"
+          },
+          {
+            "@type": "VideoGame",
+            "name": "三界卡丁車",
+            "alternateName": "Triworld Kart",
+            "url": "https://kart.riverye.com/",
+            "isPartOf": { "@id": "https://kart.riverye.com/#site" },
+            "image": "https://kart.riverye.com/cover.png",
+            "description": "繁體中文 3D 卡丁車遊戲，支援單人 AI 道具賽、四人分割畫面與 12 人區域網路對戰。",
+            "inLanguage": "zh-Hant",
+            "isAccessibleForFree": true,
+            "genre": "賽車",
+            "gamePlatform": ["Web browser", "macOS"],
+            "playMode": ["https://schema.org/SinglePlayer", "https://schema.org/MultiPlayer"]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <canvas id="game" hidden></canvas>
-    <main id="app"></main>
+    <main id="app">
+      <div class="intro">
+        <h1>三界卡丁車</h1>
+        <p>Triworld Kart · 免費 3D 多人賽車遊戲</p>
+        <p>與 30 位原創車手一起挑戰 30 條賽道。可在電腦或手機上與 AI 競速，或邀請朋友一起玩。</p>
+        <noscript>請開啟 JavaScript，並使用支援 WebGL 2 的瀏覽器開始遊戲。</noscript>
+      </div>
+    </main>
+    <dialog id="about" aria-labelledby="about-title">
+      <form method="dialog">
+        <article>
+          <button autofocus aria-label="關閉遊戲介紹">×</button>
+          <h2 id="about-title">三界卡丁車</h2>
+          <p>
+            Triworld Kart 是一款免費的繁體中文 3D
+            賽車遊戲。從台灣環島出發，穿越天空群島，再到星際快遞挑戰最後一站。電腦和手機都能直接玩。
+          </p>
+          <h3>第一場怎麼玩？</h3>
+          <p>
+            選「單人競速」，從 30 位原創車手中挑一位。第一次推薦「日月潭晨光」，接著還有 29 條賽道和 3
+            座競技場。方向鍵控制車子，手機預設自動加速。
+          </p>
+          <h3>怎麼使用道具？</h3>
+          <p>
+            經過「？」箱後，按空白鍵或點手機的「道具」。AI 也會撿箱子、互相攻擊。選「瘋狂派對」能玩到全部 7
+            種道具，包括龍捲風、磁力場和換位器。
+          </p>
+          <h3>如何跟朋友比賽？</h3>
+          <p>
+            同一台裝置選「本機多人」，支援 2 到 4 人分割畫面。分開用手機或電腦時，連上同一個
+            Wi-Fi，選「區網對戰」開房或加入，最多 12 人。
+          </p>
+          <button>回到主選單</button>
+        </article>
+      </form>
+    </dialog>
     <dialog id="dialog"></dialog>
     <div id="toast" role="status"></div>
     <script type="module" src="./src/main.ts"></script>

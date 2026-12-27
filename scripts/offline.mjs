@@ -3,7 +3,7 @@ import { readdir, writeFile, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 const assets = (await readdir('dist', { recursive: true, withFileTypes: true }))
-  .filter((entry) => entry.isFile() && entry.name !== 'sw.js')
+  .filter((entry) => entry.isFile() && !['sw.js', 'robots.txt', 'sitemap.xml'].includes(entry.name))
   .map((entry) => join(entry.parentPath, entry.name).replaceAll('\\', '/').slice(5))
   .sort()
 const hash = createHash('sha256')

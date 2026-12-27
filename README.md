@@ -1,6 +1,6 @@
 # 三界卡丁車 · Triworld Kart
 
-[直接開始遊戲](https://river-ye.github.io/triworld-kart/)　·　[賽道與車手圖鑑](docs/catalog.md)　·　[30 條賽道俯視圖](docs/circuits.svg)　·　[模擬測試結果](docs/simulation.md)　·　[AI 道具平衡](docs/item-balance.md)
+[直接開始遊戲](https://kart.riverye.com/)　·　[賽道與車手圖鑑](docs/catalog.md)　·　[30 條賽道俯視圖](docs/circuits.svg)　·　[模擬測試結果](docs/simulation.md)　·　[AI 道具平衡](docs/item-balance.md)
 
 ![台灣海岸賽道上的黑熊車手](public/cover.png)
 
@@ -90,6 +90,10 @@ node scripts/check-party.mjs 1 --ranks
 | `src/league.ts`、`src/room.ts` | 盃賽、進度驗證、玩家與控制器席位 |
 | `src/main.ts`、`src/net.ts` | 遊戲流程、狀態同步、QR 配對與連線 |
 | `mac/` | Electron 沙箱、私人網路開房與本機存檔 |
+
+遊戲的正式網址是 [kart.riverye.com](https://kart.riverye.com/)。GitHub Pages 的自訂網域設定搭配 Cloudflare DNS 的 `kart` 別名，指向 `river-ye.github.io`。首頁、[robots.txt](public/robots.txt) 和 [sitemap.xml](public/sitemap.xml) 使用同一個 HTTPS 網址。遊戲不會快取搜尋引擎專用的兩個檔案。
+
+瀏覽器會按網域分開保存進度。舊網頁有存檔時，請在仍可開啟的舊分頁或舊版離線快取中，從「職涯收藏」逐一匯出車手及需要的續跑賽程，再到新網址匯入。請勿先清除原站資料。Mac App 仍使用本機存檔。
 
 推送 main 會執行單元測試、建置與 Chrome 核心流程，再由 GitHub Actions 發布 Pages。要退回舊版可在 main 上還原異常變更並重新部署，再從同一提交重建 Mac 版。更新前請先匯出備份。
 

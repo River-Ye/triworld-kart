@@ -55,6 +55,7 @@ declare const __VERSION__: string
 const app = document.querySelector<HTMLElement>('#app')!
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!
 const dialog = document.querySelector<HTMLDialogElement>('#dialog')!
+const about = document.querySelector<HTMLDialogElement>('#about')!
 const toast = document.querySelector<HTMLElement>('#toast')!
 let notice = 0
 function say(text: string) {
@@ -208,7 +209,7 @@ function home() {
   leave()
   scene(
     'home',
-    `<div class="tools">${icon('sound', sound ? 'Volume2' : 'VolumeX', '音效') + icon('help', 'HelpCircle', '操作說明') + icon('fullscreen', 'Maximize', '全螢幕')}</div>
+    `<div class="tools"><button class="about-trigger" data-act="about" aria-haspopup="dialog">遊戲介紹</button>${icon('sound', sound ? 'Volume2' : 'VolumeX', '音效') + icon('help', 'HelpCircle', '操作說明') + icon('fullscreen', 'Maximize', '全螢幕')}</div>
  <div class="splash">
  <div class="brand"><h1><span>三界</span>卡丁車</h1><div>${flag} TRIWORLD KART ${flag}</div></div>
  <div class="menus">${homeButton('solo', 'Flag', '單人競速', '1P') + homeButton('local', 'Users', '本機多人', '2–4P') + homeButton('lan', 'Wifi', '區網對戰', '12P') + homeButton('profile', 'Trophy', '職涯收藏', '')}</div>
@@ -1165,6 +1166,9 @@ async function action(key: string) {
     case 'pause':
       pause()
       break
+    case 'about':
+      about.showModal()
+      break
     case 'help':
       modal(help)
       break
@@ -1269,7 +1273,14 @@ dialog.addEventListener('cancel', (e) => {
   closeModal()
 })
 window.addEventListener('keydown', (e) => {
-  if (dialog.open || e.repeat || document.querySelector('.nw-layer[open]') || e.defaultPrevented) return
+  if (
+    dialog.open ||
+    about.open ||
+    e.repeat ||
+    document.querySelector('.nw-layer[open]') ||
+    e.defaultPrevented
+  )
+    return
   if (e.key === 'Escape' && page === 'playing') {
     e.preventDefault()
     pause()
