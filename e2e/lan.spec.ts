@@ -95,6 +95,14 @@ test('two independent browsers pair, a guest overtakes and host pause synchroniz
     for (const p of [host, guest]) await expect(lap(p)).toHaveText(frozen)
     await host.getByRole('button', { name: '繼續比賽' }).click()
     for (const p of [host, guest]) await expect(lap(p)).not.toHaveText(frozen)
+    // A quick use press and release can both occur within one 33 ms send interval.
+    await guest.keyboard.down('ArrowUp')
+    const slot = guest.locator('.cam .item')
+    await expect(slot).toHaveText(/^(能量盾|渦輪瓶|流星彈|脈衝波)$/)
+    await guest.keyboard.up('ArrowUp')
+    await guest.keyboard.press('Space')
+    await expect(slot).toHaveText(/^(護盾生效)?$/, { timeout: 3000 })
+    await expect(host.locator('.cam .item')).toHaveText('')
     expect(errors).toEqual([])
   } finally {
     await guest.close()

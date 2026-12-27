@@ -4,7 +4,7 @@ export const clock = (last: number, now: number) => Math.max(0, Math.ceil(30 - (
 export const stalled = (last: number, now: number) => now - last > 1800
 export class Grid {
   members = new Map<string, { seats: number[]; pad: boolean; last: number }>()
-  values = new Map<number, { t: number; x: Input }>()
+  values = new Map<number, { t: number; x: Input; useAt?: number }>()
   drivers: Driver[]
   constructor(public local: Driver[]) {
     this.drivers = local.slice()
@@ -51,11 +51,22 @@ export class Grid {
       checked.push(input)
     }
     m.last = seq
-    for (let i = 0; i < m.seats.length; i++) this.values.set(m.seats[i], { x: checked[i], t: time })
+    for (let i = 0; i < m.seats.length; i++) {
+      const seat = m.seats[i],
+        x = checked[i],
+        previous = this.values.get(seat)
+      // Preserve one rising edge if a release arrives before the host simulates a tick.
+      const useAt = x.use && !previous?.x.use ? time : previous?.useAt
+      this.values.set(seat, { x, t: time, useAt })
+    }
   }
   at(id: number, now: number) {
     const v = this.values.get(id)
-    return v && now - v.t < 450 ? v.x : undefined
+    if (!v || now - v.t >= 450) return undefined
+    const tap = v.useAt
+    v.useAt = undefined
+    if (!v.x.use && tap !== undefined && now - tap < 250) return { ...v.x, use: true }
+    return v.x
   }
   remove(peer: string) {
     const m = this.members.get(peer)
