@@ -94,7 +94,7 @@ function store() {
     return
   }
   let conflict = false
-  void update<Library>('garage-v1', (current) => {
+  return update<Library>('garage-v1', (current) => {
     if (current?.rev !== expected) {
       conflict = true
       return current ?? snap
@@ -407,7 +407,7 @@ function loadFile(asCup: boolean) {
           throw Error()
         if (!confirm('要接續「' + tracks[c.stages[c.index]].name + '」並替換本機續跑賽程嗎？')) return
         db.checkpoint = c
-        store()
+        await store()
         lan()
       } else {
         review = readSave(text)
@@ -708,7 +708,6 @@ function preserve(c: Cup) {
   if (c.index >= c.stages.length) {
     if (db.checkpoint?.key === c.key) delete db.checkpoint
   } else db.checkpoint = c
-  store()
 }
 function startView(s: State) {
   stopRace()
@@ -724,6 +723,7 @@ function startView(s: State) {
   controls.enabled = true
   scene('playing', hud(s, assigned, showTouch))
   preserve(cup!)
+  if (cup!.stages.length > 1) void store()
   accumulated = 0
   prev = performance.now()
   frame = requestAnimationFrame(loop)
@@ -796,7 +796,7 @@ function loop(t: number) {
     if (s.done && !committed) say('正在確認各裝置的成績…')
   }
 }
-function results() {
+async function results() {
   if (!cup || !game || committed) return
   committed = true
   controls.enabled = false
@@ -843,7 +843,9 @@ function results() {
     .map((v, i) => (v && !old[i] ? skins[i] : ''))
     .filter(Boolean)
   preserve(after)
-  store()
+  // Commit progress before the results screen offers restart, export or exit.
+  await store()
+  if (cup !== c || !committed) return
   const cols = done && c.stages.length > 1 ? sorted : s.order
   const winner = team
     ? totals[0] === totals[1]
@@ -949,7 +951,7 @@ async function action(key: string) {
       p.name = '車手 ' + (db.list.length + 1)
       db.current = db.list.push(p) - 1
       profile = p
-      store()
+      await store()
       profilePage()
       break
     }
@@ -965,7 +967,7 @@ async function action(key: string) {
         return
       }
       profile.name = value
-      store()
+      await store()
       dialog.close()
       profilePage()
       break
@@ -987,7 +989,7 @@ async function action(key: string) {
         db.current = db.list.push(review) - 1
         profile = review
         review = undefined
-        store()
+        await store()
         dialog.close()
         profilePage()
       }
@@ -1166,7 +1168,7 @@ document.addEventListener('click', (e) => {
       say('操作未完成，請重試。')
     })
 })
-document.addEventListener('change', (e) => {
+document.addEventListener('change', async (e) => {
   const el = e.target as HTMLSelectElement,
     v = Number(el.value)
   if (!el.dataset.field) return
@@ -1197,7 +1199,7 @@ document.addEventListener('change', (e) => {
     case 'save':
       db.current = v
       profile = db.list[v]
-      store()
+      await store()
       profilePage()
       return
     case 'mode':
