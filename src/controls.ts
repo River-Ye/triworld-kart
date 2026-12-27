@@ -36,11 +36,19 @@ export class Controls {
   private retryPadsAt = 0
   private focused = true
   private targets = new Map<number, HTMLElement>()
+  // A quick item tap can start and finish between physics ticks or input packets.
+  private pendingUse = new Map<number, number>()
+  private unreadTouches = new Set<number>()
   constructor() {
     window.addEventListener('keydown', (e) => {
       if (!this.enabled || e.metaKey || e.ctrlKey || e.altKey) return
       if (drivingKeys.has(e.code)) {
         e.preventDefault()
+        if (!e.repeat && !this.keys.has(e.code)) {
+          const seat = layouts.findIndex((row) => row[5] === e.code)
+          if (seat >= 0 && (seat < this.count || (this.count === 1 && seat === 1)))
+            this.pendingUse.set(this.count === 1 ? 0 : seat, performance.now())
+        }
         this.keys.add(e.code)
       }
     })
@@ -64,6 +72,7 @@ export class Controls {
       }
       this.targets.set(e.pointerId, btn)
       this.pressed.set(e.pointerId, btn.dataset.press!)
+      if (btn.dataset.press === 'use') this.unreadTouches.add(e.pointerId)
       btn.classList.add('held')
     })
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
@@ -71,6 +80,7 @@ export class Controls {
         const id = (e as PointerEvent).pointerId
         const held = this.targets.get(id)
         if (!held) return
+        if (this.unreadTouches.delete(id) && type === 'pointerup') this.pendingUse.set(0, performance.now())
         this.targets.delete(id)
         this.pressed.delete(id)
         for (const target of this.targets.values()) if (target === held) return
@@ -78,6 +88,8 @@ export class Controls {
       })
   }
   clear() {
+    this.pendingUse.clear()
+    this.unreadTouches.clear()
     this.keys.clear()
     this.pressed.clear()
     for (const el of this.targets.values()) el.classList.remove('held')
@@ -165,13 +177,18 @@ export class Controls {
       i === 0 && this.tilt && performance.now() - this.stamp <= motionTTL
         ? Math.min(1, Math.max(-1, (((this.raw - this.base + 540) % 360) - 180) / 24))
         : 0
+    if (i === 0) this.unreadTouches.clear()
+    const tap = this.pendingUse.get(i)
+    this.pendingUse.delete(i)
+    // Expire unsampled taps if a paired phone took control of this seat.
+    const useTap = tap !== undefined && performance.now() - tap < 250
     const brake = down(3) || btn(1) || btn(6) || touch('brake')
     return {
       turn: steer || (Math.abs(stick) > 0.13 ? stick : Math.abs(gyro) > 0.08 ? gyro : 0),
       gas: !brake && (down(2) || btn(0) || btn(7) || touch('gas') || (i === 0 && this.auto)),
       brake,
       drift: down(4) || btn(4) || touch('drift') || (i === 0 && this.keys.has('ShiftLeft')),
-      use: down(5) || btn(5) || btn(2) || touch('use'),
+      use: useTap || down(5) || btn(5) || btn(2) || touch('use'),
       reset: down(6) || btn(3) || touch('reset'),
     }
   }

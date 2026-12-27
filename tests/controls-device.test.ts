@@ -192,3 +192,61 @@ test('landscape pitch crosses the signed angle boundary without snapping the whe
   motion(0, -177)
   assert.equal(c.read(0).turn, 0.25)
 })
+
+test('道具短按在兩次取樣間完成，仍會送出一次，四人席位與單人替代鍵分開', (t) => {
+  const { c, send } = device(t)
+  c.count = 4
+  for (const [seat, code] of ['Space', 'KeyE', 'KeyO', 'KeyY'].entries()) {
+    send('keydown', { code })
+    send('keyup', { code })
+    t.mock.timers.tick(34)
+    for (const i of [3, 2, 1, 0]) assert.equal(c.read(i).use, seat === i)
+    assert.equal(c.read(seat).use, false)
+  }
+  c.count = 1
+  send('keydown', { code: 'KeyE' })
+  send('keyup', { code: 'KeyE' })
+  assert.equal(c.read(0).use, true)
+  assert.equal(c.read(0).use, false)
+  send('keydown', { code: 'Space' })
+  assert.equal(c.read(0).use, true)
+  send('keyup', { code: 'Space' })
+  assert.equal(c.read(0).use, false)
+})
+test('觸控道具短點只觸發一次，取消、失焦及已取樣的長按不會重播', (t) => {
+  const { c, send, doc } = device(t)
+  const target = {
+    closest() {
+      return this
+    },
+    dataset: { press: 'use' },
+    setPointerCapture() {},
+    classList: { add() {}, remove() {} },
+  }
+  const touch = (end: string) => {
+    send('pointerdown', { pointerId: 7, target })
+    send(end, { pointerId: 7, target }, doc)
+    send('lostpointercapture', { pointerId: 7, target }, doc)
+  }
+  touch('pointerup')
+  t.mock.timers.tick(34)
+  assert.equal(c.read(1).use, false)
+  assert.equal(c.read(0).use, true)
+  assert.equal(c.read(0).use, false)
+  for (const end of ['pointercancel', 'lostpointercapture']) {
+    touch(end)
+    assert.equal(c.read(0).use, false)
+  }
+  touch('pointerup')
+  t.mock.timers.tick(251)
+  assert.equal(c.read(0).use, false)
+  touch('pointerup')
+  send('blur')
+  send('focus')
+  assert.equal(c.read(0).use, false)
+  send('pointerdown', { pointerId: 7, target })
+  assert.equal(c.read(0).use, true)
+  assert.equal(c.read(0).use, true)
+  send('pointerup', { pointerId: 7, target }, doc)
+  assert.equal(c.read(0).use, false)
+})

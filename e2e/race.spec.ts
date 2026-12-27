@@ -128,6 +128,21 @@ test.describe('phone touchscreen', () => {
     await act(page, 'go').tap()
     await expect(page.locator('.cam .pos div')).toBeVisible()
   })
+  test('tap the item button once after driving through a crate', async ({ page }) => {
+    // Two local drivers without AI keep the pickup free of incoming stuns.
+    await page.setViewportSize({ width: 844, height: 390 })
+    await act(page, 'local').tap()
+    await act(page, 'courses').tap()
+    await field(page, 'fill').selectOption({ index: 0 })
+    await act(page, 'go').tap()
+    await act(page, 'start').tap()
+    const slot = page.locator('.cam .item').first()
+    await expect(slot).toHaveText(/^(能量盾|渦輪瓶|流星彈|脈衝波)$/)
+    const held = await slot.textContent()
+    await page.locator('[data-press="use"]').tap()
+    await expect(slot).toHaveText(held === '能量盾' ? '護盾生效' : /^(護盾生效)?$/, { timeout: 3000 })
+    await expect(page.locator('.cam .item').nth(1)).toHaveText('')
+  })
   test('portrait menus, two simultaneous touch controls, rotation and pause', async ({ page }) => {
     for (const action of ['solo', 'courses', 'go']) await act(page, action).tap()
     await expect(page.locator('#game')).toBeVisible()

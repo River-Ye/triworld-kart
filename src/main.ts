@@ -315,9 +315,9 @@ const options = () => Object.keys(modes).filter((m) => kind === 'solo' || m !== 
 const rounds = () =>
   schedule === 1 ? series(3)[tour] : schedule === 2 ? series(5)[tour] : schedule === 3 ? custom : [track]
 const raceNotes: Record<Mode, string> = {
-  item: '穿過箱子取得道具。用護盾抵擋攻擊、渦輪超車。',
+  item: '開過「？」箱取得道具。按空白鍵或點「道具」使用。',
   race: '沒有攻擊道具。靠切線、甩尾與加速帶取勝。',
-  party: '多種強力道具隨時能讓名次大洗牌。',
+  party: '開過「？」箱有機會抽到換位器、龍捲風或磁力場。按空白鍵或點「道具」使用。',
   team: '依席位分成紅藍兩隊，累計全隊名次積分。',
   battle: '三分鐘內爭取最高分。每車三格生命，擊倒後三秒重生。',
   survival: '三格生命，被擊倒即觀戰。最後存活者獲勝。',
@@ -780,18 +780,21 @@ function loop(t: number) {
   const s = game
   if (!server && !paused && !s.done) {
     accumulated += delta
-    const inputs = localInputs()
-    for (let i = local.length; i < s.cars.length; i++) inputs.push(grid.at(i, t) ?? empty())
-    const tick = Math.ceil(-s.time),
-      before = s.cars[0].boost,
-      had = s.cars[0].item
-    while (accumulated >= 1 / 60) {
-      step(s, inputs, 1 / 60)
-      accumulated -= 1 / 60
+    // On high-refresh displays a render frame can contain zero simulation steps.
+    if (accumulated >= 1 / 60) {
+      const inputs = localInputs()
+      for (let i = local.length; i < s.cars.length; i++) inputs.push(grid.at(i, t) ?? empty())
+      const tick = Math.ceil(-s.time),
+        before = s.cars[0].boost,
+        had = s.cars[0].item
+      while (accumulated >= 1 / 60) {
+        step(s, inputs, 1 / 60)
+        accumulated -= 1 / 60
+      }
+      if (tick !== Math.ceil(-s.time) && tick > 0) fx.beep(tick === 1 ? 970 : 510, 0.2)
+      if (!before && s.cars[0].boost) fx.beep(345, 0.2)
+      if (had !== s.cars[0].item) fx.beep(750, 0.1)
     }
-    if (tick !== Math.ceil(-s.time) && tick > 0) fx.beep(tick === 1 ? 970 : 510, 0.2)
-    if (!before && s.cars[0].boost) fx.beep(345, 0.2)
-    if (had !== s.cars[0].item) fx.beep(750, 0.1)
   }
   if (!server && s.done && !committed) {
     if (!doneAt) doneAt = t
