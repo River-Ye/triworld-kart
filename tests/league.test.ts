@@ -92,4 +92,15 @@ test('拒絕把超時紀錄和未通過驗證的遠端資料寫入玩家存檔',
   assert.equal(validState({ ...s, frame: '7' }, c), false)
   assert.equal(validState({ ...s, teamScores: [] }, c), false)
   assert.equal(validState(s, c), true)
+  for (const bad of [
+    { hitBy: roster.length },
+    { hitWith: '<b>test</b>' },
+    { lastHit: '999' },
+    { boxMask: 64 },
+    { itemAt: Infinity },
+  ]) {
+    const invalid = structuredClone(s)
+    Object.assign(invalid.cars[0], bad)
+    assert.equal(validState(invalid, c), false)
+  }
 })

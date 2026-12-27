@@ -136,6 +136,12 @@ export function validState(v: unknown, c: Cup): v is State {
         record(car) &&
         typeof car.item === 'string' &&
         car.item.length <= 24 &&
+        isInt(car.hitBy, n - 1, -1) &&
+        typeof car.hitWith === 'string' &&
+        ['', '流星彈', '脈衝波', '龍捲風', '磁力場'].includes(car.hitWith) &&
+        numeric(car.lastHit, 86400) &&
+        isInt(car.boxMask, 31) &&
+        numeric(car.itemAt, 86400) &&
         typeof car.out === 'boolean' &&
         [
           'x',

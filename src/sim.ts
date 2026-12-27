@@ -48,6 +48,11 @@ export type Car = Point & {
   slip: number
   immunity: number
   pickup: number
+  boxMask: number
+  itemAt: number
+  lastHit: number
+  hitBy: number
+  hitWith: string
   jumpLock: number
   padLock: number
   cooldown: number
@@ -262,6 +267,11 @@ export function createRace(config: Config): State {
       slip: 0,
       immunity: 0,
       pickup: 0,
+      boxMask: 0,
+      itemAt: 0,
+      lastHit: -10,
+      hitBy: -1,
+      hitWith: '',
       jumpLock: 0,
       padLock: 0,
       cooldown: 0,
@@ -327,6 +337,45 @@ export type ItemObserver = (
   target?: number,
 ) => void
 
+const blasts = {
+  脈衝波: { radius: 23, limit: 2, stun: 0.52 },
+  龍捲風: { radius: 36, limit: 3, stun: 0.72 },
+  磁力場: { radius: 26, limit: 2, stun: 0.38 },
+}
+function blastFor(item: string) {
+  return item === '脈衝波' || item === '龍捲風' || item === '磁力場' ? blasts[item] : undefined
+}
+
+function inRange(s: State, i: number, j: number, radius: number) {
+  return validTarget(s, i, j) && !s.cars[j].immunity && squared(s.cars[i], s.cars[j]) <= radius * radius
+}
+function canSwap(c: Car, b: Car) {
+  const gap = b.distance - c.distance
+  return c.lap === b.lap && c.distance >= 0 && gap > 0 && gap <= 12
+}
+
+// Keep the same target rules as the player. Spread decisions over time, not by controller type.
+function shouldUse(s: State, c: Car, i: number, arena: boolean) {
+  if (!c.item || c.held || c.cooldown || c.stun || (s.frame + i * 7 + s.config.track) % 13) return false
+  const age = s.time - c.itemAt
+  const phase = (s.seed + i * 7) % 12
+  if (age < (arena ? 0.45 : 0.26) + phase * 0.025) return false
+  if (arena && s.time < 1.2 + phase * 0.17) return false
+  if (c.item === '能量盾') return c.shield < 0.45 || age > 1.9
+  if (c.item === '渦輪瓶') return c.boost < 0.3 || age > 1.6
+  const blast = blastFor(c.item)
+  if (blast) {
+    if (age > (arena ? 3 : 1.65)) return true // Use the fallback boost if isolated.
+    return s.cars.some((_, j) => inRange(s, i, j, blast.radius))
+  }
+  const j = seek(s, i, arena)
+  if (j < 0) return !arena && age > 1.65
+  const rival = s.cars[j]
+  // Wait a short reaction interval after protection drops instead of hitting on the first free tick.
+  if (rival.immunity || s.time - rival.lastHit < 2.4) return false
+  return c.item !== '換位器' || canSwap(c, rival) || age > 1.65
+}
+
 function hit(
   s: State,
   source: number,
@@ -344,14 +393,17 @@ function hit(
   }
   if (c.shield > 0) {
     c.shield = 0
-    c.immunity = 0.45
+    c.immunity = 0.85
     observe?.('blocked', source, item, j)
     return
   }
+  c.lastHit = s.time
+  c.hitBy = source
+  c.hitWith = item
   c.stun = amount
   observe?.('hit', source, item, j)
-  c.speed *= 0.48
-  c.immunity = amount + 0.85
+  c.speed *= item === '流星彈' ? 0.52 : 0.66
+  c.immunity = arena ? 2 : 2.1
   c.drift = c.boost = 0
   if (!arena) return
   s.cars[source].score++
@@ -372,6 +424,7 @@ function fire(s: State, i: number, t: Track, observe?: ItemObserver) {
   if (!item || c.cooldown > 0 || c.stun > 0) return
   c.item = ''
   observe?.('use', i, item)
+  if (arena) c.pickup = 5.5
   c.cooldown = 0.45
   c.fired = 0.32
   c.target = -1
@@ -381,52 +434,59 @@ function fire(s: State, i: number, t: Track, observe?: ItemObserver) {
     return
   }
   if (item === '渦輪瓶') {
-    c.boost = 1.95
+    c.boost = Math.max(c.boost, 1.95)
     observe?.('boost', i, item)
     if (s.config.mode === 'team') {
-      for (let j = i % 2; j < s.cars.length; j += 2) s.cars[j].boost = Math.max(1.15, s.cars[j].boost)
+      for (let j = i % 2; j < s.cars.length; j += 2) s.cars[j].boost = Math.max(0.7, s.cars[j].boost)
     }
     return
   }
-  if (item === '脈衝波' || item === '龍捲風' || item === '磁力場') {
-    const radius = item === '脈衝波' ? 23 : 52
-    for (let j = 0; j < s.cars.length; j++) {
-      if (!validTarget(s, i, j) || squared(c, s.cars[j]) > radius * radius) continue
-      hit(s, i, j, item === '龍捲風' ? 1.01 : 0.65, arena, item, observe)
-      c.target = j
-    }
+  const blast = blastFor(item)
+  if (blast) {
+    const targets: number[] = []
+    for (let j = 0; j < s.cars.length; j++) if (inRange(s, i, j, blast.radius)) targets.push(j)
+    targets.sort((a, b) => squared(c, s.cars[a]) - squared(c, s.cars[b]))
+    c.target = targets[0] ?? -1
+    for (const j of targets.slice(0, blast.limit)) hit(s, i, j, blast.stun, arena, item, observe)
     if (item === '磁力場' || c.target < 0) {
-      c.boost = 0.82
+      c.boost = Math.max(c.boost, 0.82)
       observe?.('boost', i, item)
     }
     return
   }
+
   const j = seek(s, i, arena)
   if (j < 0) {
-    c.shield = 3
+    c.shield = Math.max(c.shield, 3)
     observe?.('shield', i, item)
     return
   }
   c.target = j
   const b = s.cars[j]
-  if (item === '換位器' && !b.shield && !b.immunity) {
+  if (item === '換位器') {
     // Exchange the racing line with the next car. Keep both in the current lap.
-    if (c.lap === b.lap && c.distance >= 0 && b.distance - c.distance <= 38) {
+    if (canSwap(c, b)) {
+      if (b.shield || b.immunity) {
+        hit(s, i, j, 0, false, item, observe)
+        return
+      }
       const keys = ['x', 'z', 'angle', 'distance', 'at', 'checkpoint', 'progress'] as const
       for (const k of keys) {
         const v = c[k]
         c[k] = b[k]
         b[k] = v
       }
-      c.immunity = b.immunity = 0.8
+      c.immunity = Math.max(c.immunity, 0.8)
+      b.immunity = 0.8
       observe?.('swap', i, item, j)
     } else {
-      c.boost = 1.6
+      c.target = -1
+      c.boost = Math.max(c.boost, 1.1)
       observe?.('boost', i, item)
     }
     return
   }
-  hit(s, i, j, 0.78, arena, item, observe)
+  hit(s, i, j, arena ? 0.66 : 0.75, arena, item, observe)
 }
 
 // Each red/blue pair shares one of six profiles. Preserve the 0..11 range,
@@ -438,11 +498,7 @@ function bot(s: State, t: Track, c: Car, i: number): Input {
     const p = j < 0 ? t.points[0] : s.cars[j]
     const a = diff(towards(c, p), c.angle)
     const turn = clamp(-a * 1.8, -1, 1)
-    const use =
-      s.time > 1 + i * 0.19 &&
-      !!c.item &&
-      s.frame % 31 === i % 31 &&
-      (c.item !== '脈衝波' || squared(c, p) < 400)
+    const use = shouldUse(s, c, i, true)
     return { ...idle, turn, gas: c.speed < 14 || abs(a) < 0.9, use }
   }
   const n = t.points.length
@@ -470,7 +526,7 @@ function bot(s: State, t: Track, c: Car, i: number): Input {
     gas,
     brake: !gas && c.speed > max + 4,
     drift: abs(a) > 0.28 && abs(a) < 1.2 && pace % 3 !== 1,
-    use: !!c.item && s.frame % 89 === (i * 13) % 89,
+    use: shouldUse(s, c, i, false),
     reset: false,
   }
 }
@@ -516,10 +572,13 @@ function drive(c: Car, style: number, input: Input, roadAngle: number | undefine
 
 function pickups(s: State, t: Track, c: Car, i: number, observe?: ItemObserver) {
   const arena = !!t.radius
-  const on = (zones: number[], r: number) =>
-    arena
-      ? zones.some((k) => squared(c, t.points[k]) <= r * r)
-      : zones.some((k) => abs(c.at - k) <= 1 && squared(c, t.points[k]) <= (t.width * 0.41) ** 2 + 5)
+  const zoneIndex = (zones: number[], r: number) =>
+    zones.findIndex((k) =>
+      arena
+        ? squared(c, t.points[k]) <= r * r
+        : abs(c.at - k) <= 1 && squared(c, t.points[k]) <= (t.width * 0.41) ** 2 + 5,
+    )
+  const on = (zones: number[], r: number) => zoneIndex(zones, r) >= 0
   if (!c.padLock && on(t.pads, 4)) {
     c.boost = Math.max(c.boost, 1.1)
     c.padLock = 1.4
@@ -528,14 +587,23 @@ function pickups(s: State, t: Track, c: Car, i: number, observe?: ItemObserver) 
     c.vertical = 8.4
     c.jumpLock = 1.25
   }
-  if (s.config.mode === 'race' || s.config.mode === 'time' || c.item || c.cooldown > 0) return
-  // Crates refill arena weapons early. Racing karts must visit a crate.
-  if (arena ? c.pickup > 0 && !on(t.boxes, 5) : c.pickup > 0 || !on(t.boxes, 5)) return
+  // Each bit belongs to the driver, not the position exchanged by a swap.
+  // Require a clear exit beyond the 5 m collection radius to prevent edge farming in arenas.
+  if (s.config.mode === 'race' || s.config.mode === 'time') return
+  if (arena && c.boxMask && !on(t.boxes, 10)) c.boxMask = 0
+  if (c.item || c.cooldown || (!arena && c.pickup)) return
+  const index = zoneIndex(t.boxes, 5)
+  const bit = index < 0 ? 0 : 1 << index
+  const crate = bit && !(c.boxMask & bit)
+  if (!crate && (!arena || c.pickup > 0)) return
+  c.boxMask |= bit
+  c.itemAt = s.time
+
   const roll = rng(s)
   if (arena) c.item = roll < 0.61 ? '流星彈' : roll < 0.8 ? '脈衝波' : '能量盾'
-  else if (s.config.mode === 'party' && roll < 0.55) c.item = tricks[Math.floor(rng(s) * tricks.length)]
+  else if (s.config.mode === 'party' && roll < 0.45) c.item = tricks[Math.floor(rng(s) * tricks.length)]
   else c.item = armory[Math.floor(rng(s) * armory.length)]
-  observe?.(arena && !on(t.boxes, 5) ? 'refill' : 'box', i, c.item)
+  observe?.(crate ? 'box' : 'refill', i, c.item)
   c.pickup = arena ? 3.1 : 1.1
 }
 
@@ -606,7 +674,10 @@ function wallsAndTiming(s: State, t: Track, c: Car, i: number, dt: number, input
     if (c.lap >= s.config.laps) {
       c.finish = s.time
       c.speed = 0
-    } else c.lap++
+    } else {
+      c.lap++
+      c.boxMask = 0
+    }
   }
 }
 function collide(a: Car, b: Car) {
@@ -720,6 +791,7 @@ export function step(
     if (wasOut) {
       place(c, t, i, s.cars.length, s.time)
       c.item = '流星彈'
+      c.itemAt = s.time
       c.hp = 3
       c.immunity = 1.6
     }
@@ -741,7 +813,6 @@ export function step(
     }
     if (input.use && !c.held) {
       fire(s, i, t, observe)
-      if (t.radius && c.fired) c.pickup = 5.5
     }
     c.held = input.use
     drive(c, driver.style, input, t.radius ? undefined : frames[s.config.track][c.at].angle, dt)

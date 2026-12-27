@@ -704,9 +704,15 @@ function start() {
     }
   }
   assigned = local.map((_, i) => i)
-  startView(
-    createRace({ track: cup.stages[cup.index], mode: cup.mode, laps: cup.laps, drivers: cup.drivers }),
-  )
+  const race = createRace({
+    track: cup.stages[cup.index],
+    mode: cup.mode,
+    laps: cup.laps,
+    drivers: cup.drivers,
+  })
+  // Only the host draws the race seed. Peers receive it in the authoritative snapshot.
+  race.seed = crypto.getRandomValues(new Uint32Array(1))[0]
+  startView(race)
   broadcast()
 }
 let accumulated = 0,

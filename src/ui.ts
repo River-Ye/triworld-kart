@@ -128,6 +128,7 @@ export const courseTile = (id: number, active: boolean) =>
   )
 export const help = `<h3>駕駛指南</h3>
 <p>起跑後依路標過彎。入彎按住甩尾並轉向，蓄力後放開可加速。經過補給箱後可使用道具。迷路時按重置回到路線。</p>
+<p>AI 也會撿道具攻擊對手。中招後，名次下方會短暫顯示攻擊來源和道具。閃爍的保護罩代表暫時免疫，等它消失再出手。團隊競賽不會打到隊友。</p>
 <h4>鍵盤　方向、油門、煞車　｜　甩尾 / 道具 / 重置</h4>
 ${guides.map((g, i) => `<p><b>P${i + 1}</b>　${g}</p>`).join('')}
 <p>單人亦可用 WASD。Esc 暫停，連線時由房主控制。</p>
@@ -201,6 +202,17 @@ export function updateHud(s: State, seats: number[]) {
             s.config.laps +
             '　' +
             (s.remaining != null ? '倒數 ' + Math.ceil(s.remaining) : format(Math.max(0, s.time))),
+    )
+    const source = s.config.drivers[c.hitBy]
+    const struck = !!source && s.time - c.lastHit < 1.65 && (!c.finish || c.out)
+    const multi = seats.length > 1
+    const who = struck ? (source.ai ? 'AI' : '玩家') + (multi ? '' : ' ' + drivers[source.id].name) : ''
+    const tag = el.querySelector<HTMLElement>('.pos div')!
+    if (tag.classList.contains('struck') !== struck) tag.classList.toggle('struck', struck)
+    set(
+      '.pos div',
+      (multi ? 'P' + (i + 1) + ' · ' : '') +
+        (struck ? who + ' › ' + c.hitWith : drivers[s.config.drivers[k].id].name),
     )
     set('.item', c.item || (c.shield > 0 ? '護盾生效' : ''))
     set('.speed', Math.round(Math.abs(c.speed) * 3.6) + ' km/h')
