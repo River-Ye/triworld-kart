@@ -1,6 +1,6 @@
 # 三界卡丁車 · Triworld Kart
 
-[直接開始遊戲](https://river-ye.github.io/triworld-kart/)　·　[賽道與車手圖鑑](docs/catalog.md)　·　[30 條賽道俯視圖](docs/circuits.svg)
+[直接開始遊戲](https://river-ye.github.io/triworld-kart/)　·　[賽道與車手圖鑑](docs/catalog.md)　·　[30 條賽道俯視圖](docs/circuits.svg)　·　[模擬測試結果](docs/simulation.md)
 
 ![台灣海岸賽道上的黑熊車手](public/cover.png)
 
@@ -62,6 +62,23 @@ node scripts/check-mac.mjs
 ```
 
 `npm run build` 產生可部署到子路徑的 `dist/`，內含快取清單與 Git 短版號。`npm run mac` 將 App 輸出至 `release/Triworld Kart-darwin-arm64/`。若需要在可信任區網測試一次性網址，可執行 `node scripts/check-lan.mjs`。它會暫時開啟區網服務，以同機全新 Chrome 環境模擬手機加入。共用網路請勿執行這項測試。
+
+### 重跑完整測試
+
+```sh
+node --import tsx scripts/matrix.ts test-results/simulation
+node scripts/check-render.mjs test-results/render
+node scripts/check-devices.mjs
+node scripts/check-ios.mjs SE Phone15 Air
+node scripts/check-party.mjs 4 --ranks
+node scripts/check-party.mjs 1 --ranks
+```
+
+- 模擬核心負責交叉測試所有車手、駕駛風格、賽道和規則，另跑越界等極端操作。結果存於 JSON 與逐車 CSV。
+- 渲染測試用 Chrome 檢查 3D 場景、頭像、分割鏡頭、畫布尺寸和資源回收。加上 `--bench-only` 可單獨量測。請一次執行一項測試，避免系統負載影響計時。
+- 裝置測試讀取 `dist/`，依不同視窗尺寸、像素比、觸控與鍵盤走過 40 組選單與比賽流程。加上 `--quick` 可抽測排版。觸控模擬不包含實體手機的熱降頻和感應器精度。
+- Safari 測試需要 Xcode 及相符的 iOS 模擬器執行環境。上例指定 iOS 17.0，另可選 `Pro`（26.5）、`iPad`（27.3）。腳本會建立臨時裝置、用頁面程式選角和起跑，核對速度及按鍵位置，最後移除該次建立的模擬器。
+- 兩場 12 人測試使用獨立 Chrome 環境，經 QR 圖檔與 WebRTC 配對。分別模擬 4 人同機加 8 個訪客，以及手機開房加 11 個訪客。這些結果驗證同步，不代表 12 支實體手機在無線環境中的幀率或延遲。
 
 | 模組 | 內容 |
 | --- | --- |

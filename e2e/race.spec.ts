@@ -30,9 +30,27 @@ test('single driver can pick a circuit, start, accelerate, pause and exit', asyn
   await expect(page.locator('.cam .lap')).toContainText(/\d+:\d{2}\.\d{2}/)
   await page.keyboard.down('ArrowUp')
   await expect(speed(page)).toHaveText(moving)
+  const pins = page.locator('.pins circle')
+  await expect(pins).toHaveCount(12)
+  const marker = await pins.last().elementHandle()
+  if (!marker) throw Error('Missing player pin')
+  const position = await marker.evaluate((e) => e.getAttribute('cx') + ',' + e.getAttribute('cy'))
+  await expect
+    .poll(() => marker.evaluate((e) => e.getAttribute('cx') + ',' + e.getAttribute('cy')))
+    .not.toBe(position)
+  expect(await marker.evaluate((e) => e.isConnected)).toBe(true)
   await page.keyboard.up('ArrowUp')
   await page.keyboard.press('Escape')
   await expect(act(page, 'quit')).toBeVisible()
+  await page.setViewportSize({ width: 860, height: 520 })
+  await expect
+    .poll(() =>
+      page.locator('#game').evaluate((el) => {
+        const canvas = el as HTMLCanvasElement
+        return canvas.width / canvas.height
+      }),
+    )
+    .toBeCloseTo(860 / 520, 2)
   await act(page, 'quit').click()
   await expect(act(page, 'solo')).toBeVisible()
   await expect(page.locator('#game')).toBeHidden()
@@ -94,6 +112,22 @@ test('exported career can be previewed and restored as a second local save', asy
 
 test.describe('phone touchscreen', () => {
   test.use({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } })
+  test('small screens retain the chosen driver and expose world tabs in landscape', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await act(page, 'solo').tap()
+    await page.locator('.roster img').nth(29).waitFor()
+    const last = act(page, 'pick:29')
+    await last.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+    await last.tap()
+    await expect(last).toBeInViewport()
+    await act(page, 'courses').tap()
+    await page.setViewportSize({ width: 568, height: 320 })
+    await act(page, 'world:2').tap()
+    await act(page, 'track:29').tap()
+    await expect(act(page, 'track:29')).toHaveClass(/selected/)
+    await act(page, 'go').tap()
+    await expect(page.locator('.cam .pos div')).toBeVisible()
+  })
   test('portrait menus, two simultaneous touch controls, rotation and pause', async ({ page }) => {
     for (const action of ['solo', 'courses', 'go']) await act(page, action).tap()
     await expect(page.locator('#game')).toBeVisible()

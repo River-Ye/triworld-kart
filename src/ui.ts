@@ -102,7 +102,11 @@ export const field = (name: string, id: string, options: string[], sel: number) 
   `<label class="field">${name}<select data-field="${id}">${options.map((v, i) => `<option value="${i}" ${sel === i ? 'selected' : ''}>${v}</option>`).join('')}</select>${ic('ChevronDown')}</label>`
 export const homeButton = (a: string, k: Icon, t: string, sub: string) =>
   b(a, `<span>${ic(k)}<strong>${t}</strong><small>${sub}</small>${ic('ChevronRight')}</span>`, 'menu')
+const routes = new globalThis.Map<number, string>()
 export function courseSvg(n: number, mini = false) {
+  const key = mini ? ~n : n
+  const cached = routes.get(key)
+  if (cached) return cached
   const t = tracks[n],
     xs = t.points.map((p) => -p.x),
     ys = t.points.map((p) => -p.z)
@@ -112,7 +116,9 @@ export function courseSvg(n: number, mini = false) {
     h = Math.max(...ys) - minY
   const path = xs.map((x, i) => x.toFixed(1) + ',' + ys[i].toFixed(1)).join(' ')
   const px = Math.max(w, h) / 20
-  return `<svg class="route" viewBox="${minX - px} ${minY - px} ${w + px * 2} ${h + px * 2}" fill="none"><g stroke-linecap="round" stroke-linejoin="round"><polygon points="${path}" stroke="#071932" stroke-width="${px * 1.55}"/><polygon points="${path}" stroke="white" stroke-width="${px * 0.88}"/></g>${t.radius ? '' : `<circle cx="${xs[0]}" cy="${ys[0]}" fill="#ff5b31" stroke="white" stroke-width="${px * 0.16}" r="${px * 0.88}"/>`}${mini ? '<g class="pins"></g>' : ''}</svg>`
+  const svg = `<svg class="route" viewBox="${minX - px} ${minY - px} ${w + px * 2} ${h + px * 2}" fill="none"><g stroke-linecap="round" stroke-linejoin="round"><polygon points="${path}" stroke="#071932" stroke-width="${px * 1.55}"/><polygon points="${path}" stroke="white" stroke-width="${px * 0.88}"/></g>${t.radius ? '' : `<circle cx="${xs[0]}" cy="${ys[0]}" fill="#ff5b31" stroke="white" stroke-width="${px * 0.16}" r="${px * 0.88}"/>`}${mini ? '<g class="pins"></g>' : ''}</svg>`
+  routes.set(key, svg)
+  return svg
 }
 export const courseTile = (id: number, active: boolean) =>
   b(
@@ -146,6 +152,29 @@ export function hud(s: State, seats: number[], touch: boolean) {
  ${seats.length === 3 ? `<section class="cam extra">${courseSvg(s.config.track, true)}<b>${tracks[s.config.track].name}</b></section>` : ''}</div>
  <div class="gamebar">${icon('pause', 'Pause', '比賽選單')}${touch ? icon('tilt', 'Smartphone', '感應轉向') : ''}</div>
  ${touch ? touchControls() : ''}`
+}
+// Seats and roster are fixed for the lifetime of a race HUD.
+const markers = new WeakMap<Element, SVGCircleElement[]>()
+function updateMap(group: Element, s: State, seats: number[]) {
+  let nodes = markers.get(group)
+  if (!nodes) {
+    nodes = s.cars.map((_, i) => {
+      const player = seats.includes(i)
+      const pin = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+      pin.setAttribute('r', player ? '12' : '6')
+      pin.setAttribute('fill', player ? '#ffe239' : '#ff7040')
+      pin.setAttribute('stroke', '#102245')
+      pin.setAttribute('stroke-width', '3')
+      group.append(pin)
+      return pin
+    })
+    for (const i of seats) group.append(nodes[i])
+    markers.set(group, nodes)
+  }
+  for (let i = 0; i < nodes.length; i++) {
+    nodes[i].setAttribute('cx', String(-s.cars[i].x))
+    nodes[i].setAttribute('cy', String(-s.cars[i].z))
+  }
 }
 export function updateHud(s: State, seats: number[]) {
   const isBattle = arena(s.config.mode)
@@ -196,13 +225,5 @@ export function updateHud(s: State, seats: number[]) {
     )
   })
   const pins = document.querySelector('.pins')
-  if (pins)
-    pins.innerHTML = s.cars
-      .map((c, i) => [i, c] as const)
-      .sort(([a], [b]) => Number(seats.includes(a)) - Number(seats.includes(b)))
-      .map(
-        ([i, c]) =>
-          `<circle cx="${-c.x}" cy="${-c.z}" r="${seats.includes(i) ? 12 : 6}" stroke="#102245" stroke-width="3" fill="${seats.includes(i) ? '#ffe239' : '#ff7040'}"/>`,
-      )
-      .join('')
+  if (pins) updateMap(pins, s, seats)
 }

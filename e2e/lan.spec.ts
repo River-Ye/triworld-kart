@@ -117,6 +117,30 @@ test('a paired mobile controller can drive P1 on the host using held touchscreen
     await pair(host, phone)
     await expect(host.locator('.lobby .member')).toContainText('手機手把已連線')
     await expect(phone.locator('#app.pad')).toContainText('P1')
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 844, height: 390 },
+    ]) {
+      await phone.setViewportSize(viewport)
+      const keys = phone.locator('[data-press]')
+      await expect(keys).toHaveCount(7)
+      expect(
+        await keys.evaluateAll((buttons) =>
+          buttons.every((b, i) => {
+            const r = b.getBoundingClientRect()
+            return (
+              r.width >= 44 &&
+              r.height >= 44 &&
+              b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) &&
+              buttons.slice(i + 1).every((k) => {
+                const o = k.getBoundingClientRect()
+                return o.right <= r.left || o.left >= r.right || o.bottom <= r.top || o.top >= r.bottom
+              })
+            )
+          }),
+        ),
+      ).toBe(true)
+    }
     await act(phone, 'auto').tap()
     await expect(act(phone, 'auto')).toHaveText('手動油門')
     await act(host, 'start').click()

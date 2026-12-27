@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { drivers } from './drivers'
 import { tracks, type State, type Track, type Point } from './sim'
 
@@ -13,7 +14,9 @@ const ink = '#1b1933',
   pink = '#ff7d82'
 const sides = [-1, 1]
 const cube = new T.BoxGeometry()
-const round = new RoundedBoxGeometry(1, 1, 1, 1, 0.21)
+// RoundedBoxGeometry is unindexed. These parts use solid colour, so shared
+// positions and normals can be welded once without retaining UV seams.
+const round = mergeVertices(new RoundedBoxGeometry(1, 1, 1, 1, 0.21).deleteAttribute('uv'))
 const ball = new T.SphereGeometry(0.5, 12, 9)
 const pebble = new T.SphereGeometry(0.5, 8, 6)
 const tube = new T.CylinderGeometry(0.5, 0.5, 1, 12)
@@ -68,7 +71,7 @@ class Batch {
     )
     this.parts.push({ geo: tube, color: tint(color), mat: mat.premultiply(this.origin) })
   }
-  bake() {
+  bake(lit = true) {
     let count = 0,
       n = 0
     for (const { geo } of this.parts) {
@@ -76,8 +79,8 @@ class Batch {
       n += geo.index?.count ?? geo.attributes.position.count
     }
     const p = new Float32Array(count * 3),
-      normal = new Float32Array(count * 3)
-    const rgb = new Float32Array(count * 3),
+      normal = lit ? new T.BufferAttribute(new Int16Array(count * 3), 3, true) : undefined
+    const rgb = new T.BufferAttribute(new Uint16Array(count * 3), 3, true),
       indices = count > 65535 ? new Uint32Array(n) : new Uint16Array(n)
     const nm = new T.Matrix3(),
       v = this.v
@@ -85,12 +88,15 @@ class Batch {
       index = 0
     for (const { geo, mat, color } of this.parts) {
       const { position, normal: src } = geo.attributes
-      nm.getNormalMatrix(mat)
+      if (normal) nm.getNormalMatrix(mat)
       for (let i = 0; i < position.count; i++) {
         const offs = (base + i) * 3
         v.fromBufferAttribute(position, i).applyMatrix4(mat).toArray(p, offs)
-        v.fromBufferAttribute(src, i).applyNormalMatrix(nm).toArray(normal, offs)
-        color.toArray(rgb, offs)
+        if (normal) {
+          v.fromBufferAttribute(src, i).applyNormalMatrix(nm)
+          normal.setXYZ(base + i, v.x, v.y, v.z)
+        }
+        rgb.setXYZ(base + i, color.r, color.g, color.b)
       }
       const arr = geo.index?.array
       for (let i = 0; i < (arr?.length ?? position.count); i++) indices[index++] = base + (arr ? arr[i] : i)
@@ -100,8 +106,8 @@ class Batch {
     this.place()
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.BufferAttribute(p, 3))
-    geo.setAttribute('normal', new T.BufferAttribute(normal, 3))
-    geo.setAttribute('color', new T.BufferAttribute(rgb, 3))
+    if (normal) geo.setAttribute('normal', normal)
+    geo.setAttribute('color', rgb)
     geo.setIndex(new T.BufferAttribute(indices, 1))
     return geo
   }
@@ -429,7 +435,7 @@ function tail(sparks: boolean) {
       b.add(point, white, s * 0.485, 0.458, -1.81, 0.315, 0.721, 0.289, -pi / 2)
     }
   }
-  return b.bake()
+  return b.bake(false)
 }
 
 function starburst() {
@@ -440,7 +446,7 @@ function starburst() {
     for (const r of [pi / 4, -pi / 4])
       b.add(pebble, i % 2 ? white : gold, x, 0.162 * sin(15 * i), z, 0.353, 0.094, 0.11, 0, 0, r)
   }
-  return b.bake()
+  return b.bake(false)
 }
 
 function canvasMap(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
@@ -610,7 +616,7 @@ function skyMaterial(t: Theme, night: boolean) {
     },
     vertexShader: `
       varying vec3 dir;
-      void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
+      void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}
     `,
     fragmentShader: `
       varying vec3 dir;
@@ -661,8 +667,6 @@ function offset(p: { x: number; z: number; yaw: number }, w: number) {
 // The road follows the exact resampled physics centreline. A shared edge per
 // sample prevents seams at steep hairpins, including the last-to-first joint.
 function ribbon(t: Track, theme: Theme) {
-  const positions: number[] = [],
-    colors: number[] = []
   const half = t.width / 2
   const pts = t.points.map((_, i) => sample(t.points, i))
   const apron = t.world === 0 ? 5.5 : 2.35
@@ -709,27 +713,40 @@ function ribbon(t: Track, theme: Theme) {
     if (col === 8) return c.copy(pavement).multiplyScalar(0.86)
     return pavement
   }
+  // The road is unlit. Store four vertices per coloured patch and omit
+  // unused normals rather than building temporary triangle/normal arrays.
+  const patches = pts.length * (corners.length - 1)
+  const positions = new T.BufferAttribute(new Float32Array(patches * 12), 3)
+  const colors = new T.BufferAttribute(new Uint16Array(patches * 12), 3, true)
+  const indices = patches * 4 > 65535 ? new Uint32Array(patches * 6) : new Uint16Array(patches * 6)
+  let vertexIndex = 0,
+    index = 0
   const vertex = (i: number, j: number, color: T.Color) => {
     const p = offset(pts[i], corners[j])
-    positions.push(p.x, heights[j], p.z)
-    colors.push(color.r, color.g, color.b)
+    positions.setXYZ(vertexIndex, p.x, heights[j], p.z)
+    colors.setXYZ(vertexIndex++, color.r, color.g, color.b)
   }
   for (let i = 0; i < pts.length; i++) {
     const next = (i + 1) % pts.length
     for (let j = 0; j < corners.length - 1; j++) {
       const col = lane(j, i)
+      const first = vertexIndex
       vertex(i, j, col)
       vertex(next, j, col)
       vertex(i, j + 1, col)
-      vertex(next, j, col)
       vertex(next, j + 1, col)
-      vertex(i, j + 1, col)
+      indices[index++] = first
+      indices[index++] = first + 1
+      indices[index++] = first + 2
+      indices[index++] = first + 1
+      indices[index++] = first + 3
+      indices[index++] = first + 2
     }
   }
   const geo = new T.BufferGeometry()
-  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
-  geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  geo.computeVertexNormals()
+  geo.setAttribute('position', positions)
+  geo.setAttribute('color', colors)
+  geo.setIndex(new T.BufferAttribute(indices, 1))
   return geo
 }
 
@@ -1101,10 +1118,11 @@ function course(scene: T.Scene, t: Track, id: number, theme: Theme, boxes: boole
   const roadMat = new T.MeshBasicMaterial({ vertexColors: true })
   const matte = new T.MeshLambertMaterial({ vertexColors: true })
   const b = new Batch()
-  const emit = (material: T.Material = matte) => scene.add(new T.Mesh(b.bake(), material))
+  const emit = (material: T.Material = matte) => scene.add(new T.Mesh(b.bake(material !== roadMat), material))
   const rand = seeded(568 + id)
   const sky = new T.Mesh(new T.SphereGeometry(566, 48, 26), skyMaterial(theme, t.world === 2))
-  sky.renderOrder = -10
+  // A far-depth sky drawn after opaque objects avoids shading pixels hidden by the track.
+  sky.renderOrder = 10
   scene.add(sky)
   scene.fog = new T.Fog(theme.haze, 59, t.world === 2 ? 536 : 404)
   const water = new T.Mesh(
@@ -1244,7 +1262,16 @@ function assembleCars(scene: T.Scene, s: State) {
     }
   const treadGeo = treadParts.bake()
   const heads = new Map<number, T.BufferGeometry>()
-  return s.config.drivers.map(({ id, skin }, seat) => {
+  // Two draw calls for all visible tyre treads and ground shadows in one
+  // camera. Each viewport repacks its own instances after visibility checks.
+  const shadows = new T.InstancedMesh(shadowPlane, shadowMat, s.cars.length)
+  const treads = new T.InstancedMesh(treadGeo, mat, s.cars.length * 2)
+  for (const group of [shadows, treads]) {
+    group.frustumCulled = false
+    group.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    scene.add(group)
+  }
+  const models = s.config.drivers.map(({ id, skin }, seat) => {
     const car = new T.Group()
     const chassis = outline(kartBody(id, seat, skin ?? 0), mat, outlineMat)
     const plate = new T.Mesh(
@@ -1267,16 +1294,8 @@ function assembleCars(scene: T.Scene, s: State) {
     bubble.position.y = 1.046
     const dizzy = new T.Mesh(stars, flatMat)
     dizzy.position.y = 2.392
-    const shadow = new T.Mesh(shadowPlane, shadowMat)
-    shadow.rotation.order = 'YXZ'
-    shadow.rotation.x = -pi / 2
     const shot = new T.Mesh(shotGeo, shotMat)
-    const axles = sides.map((s) => {
-      const tread = new T.Mesh(treadGeo, mat)
-      tread.position.set(0, 0.407, s * 0.797)
-      car.add(tread)
-      return tread
-    })
+    car.matrixAutoUpdate = false
     car.add(chassis, driver, flame, drift, bubble, dizzy)
     const tag = new T.Sprite(
       new T.SpriteMaterial({
@@ -1285,7 +1304,7 @@ function assembleCars(scene: T.Scene, s: State) {
         depthWrite: false,
       }),
     )
-    scene.add(car, shadow, shot, tag)
+    scene.add(car, shot, tag)
     return {
       car,
       chassis,
@@ -1294,24 +1313,23 @@ function assembleCars(scene: T.Scene, s: State) {
       drift,
       bubble,
       dizzy,
-      shadow,
       shot,
       tag,
       skin,
-      axles,
+      wheelAngle: 0,
       lastTime: s.time,
     }
   })
+  return { models, treads, shadows }
 }
 
-function updateCar(s: State, i: number, r: ReturnType<typeof assembleCars>[number]) {
+function updateCar(s: State, i: number, r: ReturnType<typeof assembleCars>['models'][number]) {
   const c = s.cars[i],
     t = s.time
-  const { car, driver, flame, drift, bubble, dizzy, shadow, shot, tag } = r
-  for (const axle of r.axles)
-    axle.rotation.x += (c.speed * Math.min(0.1, Math.max(0, t - r.lastTime))) / 0.407
+  const { car, driver, flame, drift, bubble, dizzy, shot, tag } = r
+  r.wheelAngle += (c.speed * Math.min(0.1, Math.max(0, t - r.lastTime))) / 0.407
   r.lastTime = t
-  car.visible = shadow.visible = !c.out && !c.respawn
+  car.visible = !c.out && !c.respawn
   tag.visible = car.visible
   if (!car.visible) {
     shot.visible = false
@@ -1320,6 +1338,7 @@ function updateCar(s: State, i: number, r: ReturnType<typeof assembleCars>[numbe
   const spin = c.stun ? Math.min(1, c.stun / 0.6) * tau : 0
   car.position.set(c.x, c.y + 0.045, c.z)
   car.rotation.set(-c.vertical * 0.026, c.angle + spin, c.steer * (0.041 + c.drift * 0.069), 'YXZ')
+  car.updateMatrix()
   driver.rotation.z = c.steer * 0.127
   driver.rotation.y = -c.steer * 0.402
   driver.position.y = 1.616 + 0.014 * sin(15 * t + i)
@@ -1332,8 +1351,6 @@ function updateCar(s: State, i: number, r: ReturnType<typeof assembleCars>[numbe
   dizzy.rotation.y = t * 5
   dizzy.position.y = c.stun ? 2.364 : 0.783
   dizzy.scale.setScalar(c.stun ? 0.721 : 1.422)
-  shadow.position.set(c.x, 0.126, c.z)
-  shadow.rotation.y = c.angle
   tag.position.set(c.x, c.y + 2.91, c.z)
   shot.visible = !!c.fired && !!s.cars[c.target]
   if (shot.visible) {
@@ -1352,12 +1369,16 @@ export class View {
   private scene = new T.Scene()
   private cam = new T.PerspectiveCamera(58, 1, 0.163, 640)
   private road?: ReturnType<typeof course>
-  private models: ReturnType<typeof assembleCars> = []
+  private fleet?: ReturnType<typeof assembleCars>
+  private groundPlane = new T.Matrix4().makeRotationX(-pi / 2)
+  private frustum = new T.Frustum()
+  private bounds = new T.Sphere(new T.Vector3(), 2.8)
   private stamp = ''
   private frameMat = new T.Matrix4()
   private portraits = new Map<number, string>()
   private labelPositions = Array.from({ length: 12 }, () => new T.Vector3())
   private last = 0
+  private layout = ''
   private slow = 0
   private quick = 0
   private scale = 1
@@ -1372,6 +1393,9 @@ export class View {
     })
     this.renderer.setClearColor(0x15182c, 1)
     this.renderer.autoClear = false
+    // The four cameras share one set of world transforms. Only the sky and
+    // player labels depend on the camera; refresh them inside the viewport loop.
+    this.scene.matrixWorldAutoUpdate = false
   }
 
   // Use a private render target, so generating a menu thumbnail cannot
@@ -1431,8 +1455,14 @@ export class View {
     const h = this.canvas.clientHeight || innerHeight
     const now = performance.now(),
       dt = now - this.last
+    const layout = w + 'x' + h + ':' + n
     this.last = now
-    if (dt > 35 && dt < 160) {
+    // Rotation, course creation and split-screen changes are one-off work.
+    // Keep the chosen scale, but only count comparable race frames.
+    if (this.layout !== layout) {
+      this.layout = layout
+      this.slow = this.quick = 0
+    } else if (dt > 35 && dt < 160) {
       this.slow++
       this.quick = 0
     } else if (dt < 20) {
@@ -1462,11 +1492,13 @@ export class View {
     const { track, mode, drivers: players } = s.config
     const stamp = track + ':' + mode + ':' + players.map((d) => d.id + '.' + (d.skin ?? 0)).join(',')
     const t = tracks[track]
-    if (this.stamp !== stamp || !this.road) {
+    if (this.stamp !== stamp || !this.road || !this.fleet) {
       clearTree(this.scene)
       lighting(this.scene)
       this.road = course(this.scene, t, track, themeFor(track, t.world), mode !== 'race' && mode !== 'time')
-      this.models = assembleCars(this.scene, s)
+      this.fleet = assembleCars(this.scene, s)
+      this.scene.updateMatrixWorld(true)
+      this.layout = ''
       this.stamp = stamp
     }
     const r = this.renderer
@@ -1478,7 +1510,12 @@ export class View {
       crates.setMatrixAt(i, this.frameMat)
     })
     crates.instanceMatrix.needsUpdate = true
-    this.models.forEach((model, i) => updateCar(s, i, model))
+    const { models, treads, shadows } = this.fleet
+    models.forEach((model, i) => {
+      updateCar(s, i, model)
+      if (model.car.visible) model.car.updateMatrixWorld()
+      if (model.shot.visible) model.shot.updateMatrixWorld()
+    })
     const cols = seats.length > 1 ? 2 : 1,
       rows = seats.length > 2 ? 2 : 1
     r.setScissorTest(false)
@@ -1507,28 +1544,57 @@ export class View {
       camera.updateProjectionMatrix()
       camera.updateMatrixWorld()
       sky.position.copy(camera.position)
-      for (let j = 0; j < this.models.length; j++) {
-        const m = this.models[j]
+      sky.updateMatrixWorld()
+      this.frustum.setFromProjectionMatrix(
+        this.frameMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+      )
+      treads.count = shadows.count = 0
+      for (let j = 0; j < models.length; j++) {
+        const m = models[j]
         const d = camera.position.distanceTo(m.car.position)
         const dx = m.car.position.x - c.x,
           dz = m.car.position.z - c.z
         const ahead = dx * sin(a) + dz * cos(a),
           side = Math.abs(dx * cos(a) - dz * sin(a))
         // Don't let a pursuing kart pass through the camera and hide the driver.
-        m.car.visible = m.shadow.visible =
+        m.car.visible =
           !s.cars[j].out &&
           !s.cars[j].respawn &&
           !(ix !== j && ahead < -0.71 && side < 1.84 && ahead > -distance)
         m.tag.visible = m.car.visible && ix !== j && d < 58 && ahead > -0.46
-        for (const axle of m.axles) axle.visible = d < 26
+        if (m.car.visible) {
+          const racer = s.cars[j]
+          this.bounds.radius = 2.8
+          this.bounds.center.set(racer.x, 0, racer.z)
+          if (this.frustum.intersectsSphere(this.bounds)) {
+            this.frameMat
+              .makeRotationY(racer.angle)
+              .multiply(this.groundPlane)
+              .setPosition(racer.x, 0.126, racer.z)
+            shadows.setMatrixAt(shadows.count++, this.frameMat)
+          }
+          this.bounds.center.copy(m.car.position)
+          // The wheel tread extends at most 1.8m from the car origin.
+          this.bounds.radius = 1.8
+          if (d < 26 && this.frustum.intersectsSphere(this.bounds)) {
+            for (const side of sides) {
+              this.frameMat
+                .makeRotationX(m.wheelAngle)
+                .setPosition(0, 0.407, side * 0.797)
+                .premultiply(m.car.matrix)
+              treads.setMatrixAt(treads.count++, this.frameMat)
+            }
+          }
+        }
         const size = Math.min(2.81, Math.max(0.916, d * 0.065))
         m.tag.scale.set(size, size * 0.675, 1)
         // The nearest visible number wins when a pack bunches into a turn.
         if (m.tag.visible) {
+          m.tag.updateMatrixWorld()
           const p = this.labelPositions[j].copy(m.tag.position).project(camera)
           for (let k = 0; k < j; k++) {
             const q = this.labelPositions[k]
-            const other = this.models[k].tag
+            const other = models[k].tag
             if (other.visible && Math.abs(q.x - p.x) * camera.aspect < 0.148 && Math.abs(q.y - p.y) < 0.107) {
               if (q.z < p.z) {
                 m.tag.visible = false
@@ -1541,6 +1607,7 @@ export class View {
         m.driver.visible = m.car.visible && d < 104
         m.driver.children[0].visible = m.chassis.children[0].visible = d < 33
       }
+      treads.instanceMatrix.needsUpdate = shadows.instanceMatrix.needsUpdate = true
       r.render(this.scene, camera)
     }
     r.setScissorTest(false)
@@ -1549,6 +1616,8 @@ export class View {
 
   dispose() {
     clearTree(this.scene)
+    this.fleet = undefined
+    this.road = undefined
     this.renderer.dispose()
     this.portraits.clear()
   }

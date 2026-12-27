@@ -4,7 +4,7 @@
   --yellow: #ffda25;
   --aqua: #60f1f7;
   --digit: 'Barlow Condensed', Impact, sans-serif;
-  --edge: max(4vw, env(safe-area-inset-left));
+  --edge: max(4vw, env(safe-area-inset-left), env(safe-area-inset-right));
   font-family: 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', system-ui, sans-serif;
   font-weight: 650;
   color: white;
@@ -842,9 +842,16 @@ summary {
   max-height: 40px;
   max-width: 40px;
 }
+.playing,
+.pad {
+  --base: max(5vh, env(safe-area-inset-bottom));
+  --small-key: clamp(48px, 9vmin, 84px);
+  --large-key: clamp(62px, 13vmin, 100px);
+  --touch-edge: max(3vw, env(safe-area-inset-right));
+}
 .touch {
   position: absolute;
-  bottom: max(5vh, env(safe-area-inset-bottom));
+  bottom: var(--base);
   left: max(3vw, env(safe-area-inset-left));
   right: max(3vw, env(safe-area-inset-right));
   display: flex;
@@ -858,8 +865,8 @@ summary {
   position: relative;
 }
 .touch button {
-  width: clamp(48px, 9vmin, 84px);
-  height: clamp(48px, 9vmin, 84px);
+  width: var(--small-key);
+  height: var(--small-key);
   border-radius: 50%;
   padding: 0;
   background: #0a2150b8;
@@ -873,8 +880,8 @@ summary {
 .touch > div:first-child button,
 .touch button[data-press='drift'],
 .touch button[data-press='use'] {
-  height: clamp(62px, 13vmin, 100px);
-  width: clamp(62px, 13vmin, 100px);
+  height: var(--large-key);
+  width: var(--large-key);
 }
 .touch > div:last-child {
   align-items: flex-end;
@@ -897,17 +904,17 @@ summary {
   width: 2em;
   height: 2em;
 }
-.playing:has(.touch) .speed {
-  bottom: calc(5vh + clamp(72px, 15vmin, 120px));
-  right: calc(var(--gap) + 62px);
+.playing:has(.touch) .split1 .speed {
+  bottom: calc(var(--base) + var(--large-key) + 20px);
+  right: calc(var(--touch-edge) + var(--small-key) + 14px);
   font-size: 1.65em;
 }
-.playing:has(.touch) .boost {
-  right: calc(var(--gap) + 62px);
-  bottom: calc(5vh + clamp(64px, 14vmin, 112px));
+.playing:has(.touch) .split1 .boost {
+  right: calc(var(--touch-edge) + var(--small-key) + 14px);
+  bottom: calc(var(--base) + var(--large-key) + 9px);
 }
-.playing:has(.touch) .route {
-  bottom: calc(5vh + clamp(72px, 15vmin, 115px));
+.playing:has(.touch) .split1 .route {
+  bottom: calc(var(--base) + var(--large-key) + 15px);
 }
 .center {
   margin: auto;
@@ -1023,7 +1030,7 @@ summary {
   .driver,
   .settings {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: center;
     gap: 10px;
   }
@@ -1097,22 +1104,22 @@ summary {
     bottom: calc(100% + 11px);
   }
   .touch button[data-press='gas'] {
-    right: 60px;
+    right: calc(var(--small-key) + 10px);
   }
   .touch button[data-press='brake'] {
-    right: 118px;
+    right: calc(2 * var(--small-key) + 20px);
   }
-  .playing:has(.touch) .speed {
-    bottom: calc(5vh + 145px);
+  .playing:has(.touch) .split1 .speed {
+    bottom: calc(var(--base) + var(--small-key) + var(--large-key) + 34px);
     right: 20px;
   }
-  .playing:has(.touch) .boost {
-    bottom: calc(5vh + 137px);
+  .playing:has(.touch) .split1 .boost {
+    bottom: calc(var(--base) + var(--small-key) + var(--large-key) + 24px);
     right: 20px;
   }
   .lap {
     font-size: 12px;
-    right: 105px;
+    right: calc(max(2.3vmin, env(safe-area-inset-right)) + 96px);
     padding: 7px 9px;
   }
   .gamebar {
@@ -1161,11 +1168,14 @@ summary {
   .coursebody {
     min-height: 0;
     flex: 1;
+    grid-template-rows: minmax(0, 1fr);
   }
   .driver,
   .settings,
   .roster,
   .tracks {
+    min-height: 0;
+    align-self: stretch;
     overflow-y: auto;
     align-content: start;
     justify-content: flex-start;
@@ -1205,10 +1215,26 @@ summary {
   }
   .lap {
     font-size: 12px;
-    right: 100px;
+    right: calc(max(2.3vmin, env(safe-area-inset-right)) + 86px);
   }
   .gamebar {
     top: 10px;
+  }
+}
+@media (max-width: 1000px) {
+  .hud:not(.split1) .lap {
+    right: 58px;
+    padding: 0.45em 0.6em;
+  }
+}
+@media (max-width: 360px) and (orientation: portrait) {
+  .lap {
+    font-size: 11px;
+    padding: 6px;
+  }
+  .pos {
+    font-size: 12px;
+    left: 7px;
   }
 }
 @media (max-width: 600px) {
@@ -1218,6 +1244,66 @@ summary {
   }
   .hud:not(.split1) .item {
     top: 120px !important;
+  }
+}
+/* Touch P1 has a shared control strip below the split cameras. */
+body:has(.playing .hud:not(.split1) ~ .touch) {
+  --strip: calc(142px + max(8px, env(safe-area-inset-bottom)));
+}
+body:has(.playing .hud:not(.split1) ~ .touch) #game,
+.playing:has(.touch) .hud:not(.split1) {
+  height: calc(100dvh - var(--strip));
+}
+.playing:has(.hud:not(.split1)) .touch {
+  bottom: max(8px, env(safe-area-inset-bottom));
+  --small-key: 48px;
+  --large-key: 62px;
+}
+.playing:has(.touch) .hud:not(.split1) .cam {
+  --gap: 8px;
+}
+.playing:has(.touch) .hud:not(.split1) .lap {
+  right: 7px;
+  font-size: 11px;
+}
+.playing:has(.touch) .hud:not(.split1) .speed {
+  font-size: 1.6em;
+}
+@media (min-width: 560px) {
+  body:has(.playing .hud:not(.split1) ~ .touch) {
+    --strip: calc(72px + max(8px, env(safe-area-inset-bottom)));
+  }
+  .playing:has(.hud:not(.split1)) .touch [data-press] {
+    position: static;
+  }
+}
+@media (min-width: 701px) {
+  .playing:has(.touch) .hud:not(.split1) .cam:nth-child(2) .lap {
+    right: calc(max(2.3vmin, env(safe-area-inset-right)) + 94px);
+  }
+}
+@media (max-width: 700px) {
+  .playing:has(.touch) .hud:not(.split1) .pos {
+    font-size: 10px;
+    left: 5px;
+  }
+  .playing:has(.touch) .hud:not(.split1) .lap {
+    top: max(66px, calc(env(safe-area-inset-top) + 56px));
+    right: 5px;
+    padding: 4px;
+    font-size: 10px;
+  }
+  .playing:has(.touch) .hud:not(.split1) .item {
+    top: max(94px, calc(env(safe-area-inset-top) + 84px)) !important;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .playing:has(.touch) :is(.split3, .split4) .pos {
+    font-size: 10px;
+  }
+  .playing:has(.touch) :is(.split3, .split4) .item {
+    top: 42px !important;
+    font-size: 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -140,6 +140,7 @@ async function start({ address, root, emit, onIdle }) {
       if (player?.socket !== socket || !sessions.has(player.id)) return
       player.socket = null
       if (code === 1000 || code === 1008 || code === 1009) return drop(player.id)
+      player.until = Date.now() + 30000
       player.timer = setTimeout(() => drop(player.id), 30000)
     })
     socket.on('message', (bytes, binary) => {
@@ -157,16 +158,39 @@ async function start({ address, root, emit, onIdle }) {
         return socket.close(1008)
       }
       if (player) {
-        if (player.socket === socket) emit('message', player.id, raw)
+        if (player.socket === socket) {
+          // The browser only forwards controls after it receives the new credential.
+          player.pending = undefined
+          emit('message', player.id, raw)
+        }
         return
       }
       if (value?.resume) {
-        player = [...sessions.values()].find((s) => s.resume === value.resume)
-        if (!player) return socket.close(1008)
+        const { resume, attempt } = value
+        if (
+          typeof resume !== 'string' ||
+          (attempt !== undefined && (typeof attempt !== 'string' || !/^[a-f0-9]{24}$/.test(attempt)))
+        )
+          return socket.close(1008)
+        const now = Date.now()
+        const candidate = [...sessions.values()].find(
+          (s) =>
+            s.resume === resume ||
+            (s.pending?.key === resume && s.pending.attempt === attempt && now < s.pending.until),
+        )
+        if (!candidate) return socket.close(1008)
+        // A roaming phone may reconnect before the old transport misses a ping.
+        // Never displace it. The browser retries 1013 within the original window.
+        if (candidate.socket) return socket.close(1013)
+        if (now >= candidate.until) return socket.close(1008)
+        player = candidate
         clearTimeout(player.timer)
-        const old = player.socket
+        // If the reply is lost, only this exact in-flight request may retry.
+        // An unconfirmed retry cannot extend the old key's original deadline.
+        if (resume === player.resume)
+          player.pending = attempt ? { key: resume, attempt, until: player.until } : undefined
+        player.resume = randomUUID()
         player.socket = socket
-        old?.close(1000)
       } else {
         if (!ticket || value?.ticket !== ticket || Date.now() >= expires || sessions.size >= 16)
           return socket.close(1008)

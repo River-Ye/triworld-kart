@@ -24,9 +24,16 @@ declare global {
   }
 }
 const MAX = 65536
+const encoder = new TextEncoder()
+const allowedSize = (raw: string) =>
+  raw.length <= MAX && (raw.length * 3 <= MAX || encoder.encode(raw).length <= MAX)
+const sessionKey = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 const uid = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('')
-const ticket = () => /^#nw=([a-f0-9-]{36})$/.exec(location.hash)?.[1]
+const ticket = () => {
+  const key = location.hash.slice(4)
+  return location.hash.startsWith('#nw=') && sessionKey.test(key) ? key : undefined
+}
 export function hasInvite() {
   return location.protocol === 'http:' && !!ticket()
 }
@@ -38,14 +45,20 @@ function verifySDP(sdp: string) {
     media?.length !== 1 ||
     !media[0].startsWith('m=application ') ||
     !/^a=candidate:/m.test(sdp) ||
-    sdp.split(/\r?\n/).some((line) => line.startsWith('a=candidate:') && !/\btyp host\b/.test(line))
+    sdp.split(/\r?\n/).some((line) => {
+      if (!line.startsWith('a=candidate:')) return false
+      const fields = line.split(/\s+/)
+      return fields[6] !== 'typ' || fields[7] !== 'host'
+    })
   )
     throw Error('請確認裝置允許區域網路連線，並重新產生配對碼。')
 }
 type Description = { type: 'offer' | 'answer'; sdp: string }
 export function encodeSignal(nonce: string, desc: Description) {
   verifySDP(desc.sdp)
-  const bytes = deflateSync(strToU8(desc.sdp))
+  const original = strToU8(desc.sdp)
+  if (original.length > 24576) throw Error('連線資料過大。')
+  const bytes = deflateSync(original)
   if (bytes.length > 5000) throw Error('連線資料過大，請關閉多餘的網路介面後重試。')
   const chunks = btoa(String.fromCharCode(...bytes)).match(/.{1,780}/g)!
   return chunks.map((text, i) => ['TK1', nonce, desc.type, i, chunks.length, text].join('.'))
@@ -74,11 +87,16 @@ export class SignalReader {
       throw Error('配對碼不符，請確認這是對方的有效配對碼。')
     this.nonce = match[1]
     this.total = +match[4]
+    const previous = this.chunks.get(+match[3])
+    if (previous !== undefined && previous !== match[5]) throw Error('配對碼內容不一致，請重新掃描。')
     this.chunks.set(+match[3], match[5])
     if (this.chunks.size < this.total) return
     const encoded = Array.from({ length: this.total }, (_, i) => this.chunks.get(i)).join('')
     const bytes = Uint8Array.from(atob(encoded), (x) => x.charCodeAt(0))
-    const sdp = strFromU8(inflateSync(bytes, { out: new Uint8Array(24577) }))
+    if (bytes.length > 5000) throw Error('連線資料過大。')
+    const original = inflateSync(bytes, { out: new Uint8Array(24577) })
+    if (original.length > 24576) throw Error('連線資料過大。')
+    const sdp = strFromU8(original)
     verifySDP(sdp)
     return { nonce: this.nonce, description: { type: this.type, sdp } }
   }
@@ -243,7 +261,7 @@ class Panel {
           video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
           audio: false,
         })
-        if (!this.alive || completed) {
+        if (!this.alive || completed || document.hidden) {
           halt()
           return
         }
@@ -318,14 +336,16 @@ export class Network {
     this.callbacks.open(id)
   }
   private deliver(id: string, raw: string) {
-    if (!this.links.has(id) || typeof raw !== 'string' || raw.length > MAX) return
+    if (!this.links.has(id) || typeof raw !== 'string' || !allowedSize(raw)) return false
     let value
     try {
       value = JSON.parse(raw)
     } catch {
-      return
+      return false
     }
-    if (value && typeof value === 'object' && !Array.isArray(value)) this.callbacks.message(id, value)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    this.callbacks.message(id, value)
+    return true
   }
   private end(id: string) {
     if (this.links.delete(id) && !this.destroyed) this.callbacks.close(id)
@@ -334,7 +354,26 @@ export class Network {
     const link = this.links.get(id)
     if (!link) return
     const raw = JSON.stringify(data)
-    if (raw && raw.length <= MAX) link.send(raw)
+    if (raw && allowedSize(raw)) this.write(id, link, raw)
+  }
+  sendMany(ids: Iterable<string>, data: unknown) {
+    let raw: string | undefined
+    for (const id of ids) {
+      const link = this.links.get(id)
+      if (!link) continue
+      if (raw === undefined) {
+        raw = JSON.stringify(data)
+        if (!raw || !allowedSize(raw)) return
+      }
+      this.write(id, link, raw)
+    }
+  }
+  private write(id: string, link: Link, raw: string) {
+    try {
+      link.send(raw)
+    } catch {
+      this.drop(id)
+    }
   }
   drop(id: string) {
     const link = this.links.get(id)
@@ -425,7 +464,11 @@ export class Network {
     const id = uid(),
       key = ticket()
     let resume = '',
-      deadline = 0,
+      attempt = '',
+      expiry = 0,
+      authTimer = 0,
+      lastReceived = 0,
+      authenticated: WebSocket | undefined,
       retry = 0,
       ws: WebSocket | undefined,
       active = true,
@@ -433,63 +476,91 @@ export class Network {
     const cancel = () => {
       active = false
       clearTimeout(retry)
+      clearTimeout(expiry)
+      clearTimeout(authTimer)
+      window.removeEventListener('online', routeChanged)
       ws?.close(1000)
     }
     dlg.onClose(() => {
       if (!opened) cancel()
     })
     dlg.show('正在加入房間', '請與 Mac 保持同一個 Wi-Fi 連線。')
+    const disconnected = (current: WebSocket, code: number) => {
+      if (!active || current !== ws) return
+      clearTimeout(authTimer)
+      ws = authenticated = undefined
+      if (!opened) {
+        dlg.show('無法加入', '邀請已失效或房間無法連線，請向房主索取新的 QR Code。')
+        return
+      }
+      if ([1000, 1008, 1009].includes(code)) {
+        cancel()
+        this.end(id)
+        return
+      }
+      if (!expiry) {
+        attempt = uid()
+        expiry = window.setTimeout(() => {
+          cancel()
+          this.end(id)
+        }, 30000)
+      }
+      // 1013 means the old route still appears live. Retry within one deadline.
+      retry = window.setTimeout(dial, 750)
+    }
+    const replaceStale = (current: WebSocket) => {
+      // Don't wait for a TCP close event on a route the phone just lost.
+      disconnected(current, 4001)
+      if (current.readyState !== WebSocket.CLOSED) current.close(4001)
+    }
+    const routeChanged = () => {
+      if (authenticated && Date.now() - lastReceived > 1800) replaceStale(authenticated)
+    }
     const dial = () => {
       if (!active) return
       const current = new WebSocket('ws://' + location.host + '/play')
       ws = current
-      const timer = setTimeout(() => {
-        if (current.readyState !== WebSocket.CLOSED) current.close()
-      }, 7000)
-      let ready = false
-      current.onopen = () => current.send(JSON.stringify(resume ? { resume } : { ticket: key }))
+      authTimer = window.setTimeout(() => replaceStale(current), 7000)
+      current.onopen = () => {
+        if (active && current === ws)
+          current.send(JSON.stringify(resume ? { resume, attempt } : { ticket: key }))
+      }
       current.onmessage = (e) => {
-        if (!active) return
-        if (ready) {
-          this.deliver(id, e.data)
+        if (!active || current !== ws) return
+        if (authenticated === current) {
+          if (this.deliver(id, e.data)) lastReceived = Date.now()
           return
         }
+        if (typeof e.data !== 'string' || e.data.length > 256) return
         let packet
         try {
           packet = JSON.parse(e.data)
         } catch {
           return
         }
-        if (typeof packet?.resume !== 'string') return
-        clearTimeout(timer)
+        if (typeof packet?.resume !== 'string' || !sessionKey.test(packet.resume)) return
+        clearTimeout(authTimer)
+        clearTimeout(expiry)
         resume = packet.resume
-        ready = true
-        deadline = 0
+        attempt = ''
+        authenticated = current
+        lastReceived = Date.now()
+        expiry = 0
         if (!opened) {
           opened = true
           dlg.close()
+          window.addEventListener('online', routeChanged)
           history.replaceState(null, '', location.pathname + location.search)
           this.attach(id, {
             send: (raw) => {
-              if (ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 524288) ws.send(raw)
+              if (authenticated?.readyState === WebSocket.OPEN && authenticated.bufferedAmount < 524288)
+                authenticated.send(raw)
             },
             close: cancel,
           })
         }
       }
-      current.onclose = (e) => {
-        clearTimeout(timer)
-        if (!active) return
-        if (!opened) {
-          dlg.show('無法加入', '邀請已失效或房間無法連線，請向房主索取新的 QR Code。')
-          return
-        }
-        if (!deadline) deadline = Date.now() + 27000
-        if ([1000, 1008].includes(e.code) || Date.now() >= deadline) {
-          cancel()
-          this.end(id)
-        } else retry = window.setTimeout(dial, 750)
-      }
+      current.onclose = (e) => disconnected(current, e.code)
     }
     dial()
   }
@@ -501,7 +572,9 @@ export class Network {
     const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
     const nonce = uid(),
       id = uid()
-    let opened = false
+    let opened = false,
+      idle = 0,
+      lastPacket = 0
     const timeout = setTimeout(() => {
       if (!opened && dlg.alive) {
         dlg.close()
@@ -513,6 +586,7 @@ export class Network {
       if (!opened) pc.close()
     })
     const failed = () => {
+      clearInterval(idle)
       pc.close()
       if (opened) this.end(id)
       else if (dlg.alive) {
@@ -537,11 +611,17 @@ export class Network {
         }
         opened = true
         dlg.close()
+        // Regular lobby pings and paused snapshots count as activity.
+        lastPacket = Date.now()
+        idle = window.setInterval(() => {
+          if (Date.now() - lastPacket >= 30000) failed()
+        }, 2000)
         this.attach(id, {
           send: (raw) => {
             if (channel.readyState === 'open' && channel.bufferedAmount < 524288) channel.send(raw)
           },
           close: () => {
+            clearInterval(idle)
             channel.close()
             pc.close()
           },
@@ -554,11 +634,11 @@ export class Network {
           epoch = Date.now()
           count = 0
         }
-        if (typeof e.data !== 'string' || e.data.length > MAX || ++count > 180) {
+        if (typeof e.data !== 'string' || !allowedSize(e.data) || ++count > 180) {
           failed()
           return
         }
-        this.deliver(id, e.data)
+        if (this.deliver(id, e.data)) lastPacket = Date.now()
       }
       channel.onclose = failed
       channel.onerror = failed

@@ -20,6 +20,8 @@ export const empty = (): Input => ({
   reset: false,
 })
 export const touchDevice = () => matchMedia('(pointer:coarse)').matches || navigator.maxTouchPoints > 0
+const drivingKeys = new Set([...layouts.flat(), 'ShiftLeft'])
+const motionTTL = 2000
 export class Controls {
   keys = new Set<string>()
   pressed = new Map<number, string>()
@@ -30,87 +32,138 @@ export class Controls {
   private raw = 0
   private stamp = -Infinity
   private orientation = 0
+  private calibration = 0
+  private retryPadsAt = 0
+  private focused = true
+  private targets = new Map<number, HTMLElement>()
   constructor() {
     window.addEventListener('keydown', (e) => {
       if (!this.enabled || e.metaKey || e.ctrlKey || e.altKey) return
-      if (layouts.some((row) => row.includes(e.code))) {
+      if (drivingKeys.has(e.code)) {
         e.preventDefault()
         this.keys.add(e.code)
       }
     })
     window.addEventListener('keyup', (e) => this.keys.delete(e.code))
-    window.addEventListener('blur', () => this.clear())
-    document.addEventListener('visibilitychange', () => {
+    window.addEventListener('blur', () => {
+      this.focused = false
       this.clear()
-      this.stamp = -Infinity
-      this.raw = this.base
     })
+    window.addEventListener('focus', () => {
+      this.focused = true
+    })
+    document.addEventListener('visibilitychange', () => this.clear())
     window.addEventListener('pointerdown', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-press]')
+      const btn = (e.target as HTMLElement)?.closest?.<HTMLElement>('[data-press]')
       if (!btn || !this.enabled) return
       e.preventDefault()
-      btn.setPointerCapture(e.pointerId)
+      try {
+        btn.setPointerCapture(e.pointerId)
+      } catch {
+        return
+      }
+      this.targets.set(e.pointerId, btn)
       this.pressed.set(e.pointerId, btn.dataset.press!)
       btn.classList.add('held')
     })
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
       document.addEventListener(type, (e) => {
-        this.pressed.delete((e as PointerEvent).pointerId)
-        ;(e.target as HTMLElement).closest?.('[data-press]')?.classList.remove('held')
+        const id = (e as PointerEvent).pointerId
+        const held = this.targets.get(id)
+        if (!held) return
+        this.targets.delete(id)
+        this.pressed.delete(id)
+        for (const target of this.targets.values()) if (target === held) return
+        held.classList.remove('held')
       })
   }
   clear() {
     this.keys.clear()
     this.pressed.clear()
-    document.querySelectorAll('.held').forEach((el) => el.classList.remove('held'))
+    for (const el of this.targets.values()) el.classList.remove('held')
+    this.targets.clear()
+    this.stamp = -Infinity
   }
   private measure = (e: DeviceOrientationEvent) => {
-    if (e.gamma == null || e.beta == null || !Number.isFinite(e.gamma) || !Number.isFinite(e.beta)) return
+    if (
+      document.hidden ||
+      !this.focused ||
+      e.gamma == null ||
+      e.beta == null ||
+      !Number.isFinite(e.gamma) ||
+      !Number.isFinite(e.beta)
+    ) {
+      this.stamp = -Infinity
+      return
+    }
+    const now = performance.now()
     const a = screen.orientation?.angle ?? (window as Window & { orientation?: number }).orientation ?? 0
     const v = a === 90 ? e.beta : a === 270 || a === -90 ? -e.beta : Math.abs(a) === 180 ? -e.gamma : e.gamma
-    if (a !== this.orientation || !Number.isFinite(this.stamp)) this.base = v
+    if (a !== this.orientation || now - this.stamp > motionTTL) this.base = v
     this.raw = v
     this.orientation = a
-    this.stamp = performance.now()
+    this.stamp = now
   }
   async motion() {
     if (this.tilt) {
       this.stop()
       return '已切回觸控'
     }
+    this.stop()
+    const token = this.calibration
     try {
       if (!window.isSecureContext || !window.DeviceOrientationEvent) throw Error()
       const permission = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> }
       if (permission.requestPermission && (await permission.requestPermission()) !== 'granted') throw Error()
+      if (token !== this.calibration) return '已取消感應校正。'
       window.addEventListener('deviceorientation', this.measure)
       await new Promise((r) => setTimeout(r, 750))
+      if (token !== this.calibration) return '已取消感應校正。'
       if (!Number.isFinite(this.stamp)) throw Error()
       this.base = this.raw
       this.tilt = true
       return '已校正。左右傾斜轉向，再按一次關閉。'
     } catch {
-      this.stop()
+      if (token === this.calibration) this.stop()
       return '無法啟用感應，請使用觸控，或從 HTTPS 網頁授權。'
     }
   }
   stop() {
+    this.calibration++
     window.removeEventListener('deviceorientation', this.measure)
     this.tilt = false
     this.stamp = -Infinity
   }
   read(i: number): Input {
+    if (!this.enabled || !this.focused || document.hidden || !layouts[i]) return empty()
     const row = layouts[i],
       down = (k: number) =>
         this.keys.has(row[k]) || (i === 0 && this.keys.has(layouts[1][k]) && this.count === 1)
-    const pad = navigator.getGamepads?.()[this.pads[i]]
+    let pad: Gamepad | null | undefined
+    if (performance.now() >= this.retryPadsAt) {
+      try {
+        const devices = navigator.getGamepads?.()
+        pad = devices?.[this.pads[i]]
+        // Solo mode has no assignment screen. Browsers can leave unplugged slots empty.
+        if (this.count === 1 && i === 0 && (!pad || !pad.connected)) pad = devices?.find((d) => d?.connected)
+      } catch {
+        // Embedded browsers may block getGamepads. Avoid throwing on every frame.
+        this.retryPadsAt = performance.now() + 1000
+      }
+    }
+    if (pad?.connected === false) pad = null
     const btn = (k: number) => !!pad?.buttons[k]?.pressed
-    const touch = (k: string) => i === 0 && [...this.pressed.values()].includes(k)
+    const touch = (k: string) => {
+      if (i === 0 && this.pressed.size) for (const v of this.pressed.values()) if (v === k) return true
+      return false
+    }
     const steer =
       (down(1) || touch('right') || btn(15) ? 1 : 0) - (down(0) || touch('left') || btn(14) ? 1 : 0)
-    const stick = pad?.axes[0] ?? 0
+    const axis = pad?.axes[0] ?? 0
+    const stick = Number.isFinite(axis) ? Math.min(1, Math.max(-1, axis)) : 0
     const gyro =
-      i === 0 && this.tilt && Number.isFinite(this.stamp)
-        ? Math.min(1, Math.max(-1, (this.raw - this.base) / 24))
+      i === 0 && this.tilt && performance.now() - this.stamp <= motionTTL
+        ? Math.min(1, Math.max(-1, (((this.raw - this.base + 540) % 360) - 180) / 24))
         : 0
     const brake = down(3) || btn(1) || btn(6) || touch('brake')
     return {

@@ -201,6 +201,14 @@ export const tracks: Track[] = [
   arena('星核角鬥場', 2),
 ]
 
+// Track tangents are immutable. Share them across every kart and every simulation tick.
+const frames = tracks.map((t) =>
+  t.points.map((_, i) => {
+    const angle = heading(t, i)
+    return { angle, x: Math.cos(angle), z: -Math.sin(angle) }
+  }),
+)
+
 const idle: Input = { gas: false, turn: 0, brake: false, drift: false, use: false, reset: false }
 const armory = ['流星彈', '脈衝波', '能量盾', '渦輪瓶']
 const tricks = ['龍捲風', '換位器', '磁力場']
@@ -388,6 +396,9 @@ function fire(s: State, i: number, t: Track) {
   hit(s, i, j, 0.78, arena)
 }
 
+// Each red/blue pair shares one of six profiles. Preserve the 0..11 range,
+// mean 5.5 and two non-drifting profiles per team from the solo AI roster.
+const teamPaces = [0, 7, 2, 9, 4, 11]
 function bot(s: State, t: Track, c: Car, i: number): Input {
   if (t.radius) {
     const j = seek(s, i, true)
@@ -403,26 +414,35 @@ function bot(s: State, t: Track, c: Car, i: number): Input {
   }
   const n = t.points.length
   const ahead = wrap(c.at + 4 + Math.round(Math.max(0, c.speed) * 0.075), n)
-  const h = heading(t, ahead),
+  const road = frames[s.config.track]
+  const h = road[ahead],
     p = t.points[ahead]
-  const bend = abs(diff(h, heading(t, c.at)))
+  const bend = abs(diff(h.angle, road[c.at].angle))
   const lane =
-    clamp(((i % 3) - 1) * 2.8 + Math.sin(i * 2 + s.time * 0.6), -3.5, 3.5) * clamp(1 - bend, 0.12, 1)
-  const a = diff(Math.atan2(p.x + Math.cos(h) * lane - c.x, p.z - Math.sin(h) * lane - c.z), c.angle)
+    (((i % 3) - 1) * 3.45 + 0.64 * Math.sin(i * 2 + s.time * 0.6)) * clamp(1 - bend * 0.76, 0.36, 1)
+  const a = diff(Math.atan2(p.x + h.x * lane - c.x, p.z + h.z * lane - c.z), c.angle)
   const turn = clamp(-a * 3.4, -1, 1)
-  const max = 31 - ((i * 7) % 11) * 0.7 - Math.min(16, bend * 14) + 2 * Math.sin(i + s.time * 0.23)
+  // Rotate the pacing and cornering personalities by circuit, independently of the driver's artwork.
+  const team = s.config.mode === 'team'
+  const phase = team ? Math.floor(i / 2) : i
+  const pace = team
+    ? teamPaces[(phase + s.config.track) % teamPaces.length]
+    : s.config.mode === 'time'
+      ? 0
+      : (i * 7 + s.config.track * 5) % 12
+  const max = 31 - pace * 0.62 - Math.min(16, bend * 14) + 2 * Math.sin(phase + s.time * 0.23)
   const gas = c.speed < max || c.boost > 0
   return {
     turn,
     gas,
     brake: !gas && c.speed > max + 4,
-    drift: abs(a) > 0.28 && abs(a) < 1.2 && i % 3 !== 1,
+    drift: abs(a) > 0.28 && abs(a) < 1.2 && pace % 3 !== 1,
     use: !!c.item && s.frame % 89 === (i * 13) % 89,
     reset: false,
   }
 }
 
-function drive(c: Car, style: number, input: Input, t: Track, dt: number) {
+function drive(c: Car, style: number, input: Input, roadAngle: number | undefined, dt: number) {
   const [top, accel, handling, charge] = styles[style] ?? styles[0]
   const desired = clamp(input.turn || 0, -1, 1)
   const activeDrift = input.drift && c.speed > 7 && abs(desired) > 0.14 && c.stun <= 0
@@ -443,8 +463,8 @@ function drive(c: Car, style: number, input: Input, t: Track, dt: number) {
   c.steer += (desired - c.steer) * Math.min(1, dt * 11)
   c.angle -=
     c.steer * grip * Math.sign(c.speed) * handling * (activeDrift ? 1.38 : 1) * (c.stun ? 0.2 : 1) * dt
-  if (!t.radius && c.speed > 0 && !c.stun) {
-    const offset = diff(heading(t, c.at), c.angle)
+  if (roadAngle !== undefined && c.speed > 0 && !c.stun) {
+    const offset = diff(roadAngle, c.angle)
     // Gentle alignment lets go on deliberate wrong-way turns.
     if (abs(offset) < 1.46) c.angle += offset * (1.7 - abs(c.steer)) * dt * grip
   }
@@ -501,8 +521,18 @@ function wallsAndTiming(s: State, t: Track, c: Car, i: number, dt: number, input
   // Unwrapped progress using a local search prevents shortcuts and reversing over the line.
   let closest = squared(c, t.points[c.at]),
     delta = 0
+  // Reject impossible positions before searching around the old checkpoint. Updating
+  // lap or checkpoint state before rescue would award distance for a teleport.
+  if (closest > t.width ** 2) {
+    c.distance = c.checkpoint
+    place(c, t, i, s.cars.length, 1)
+    c.rescues++
+    c.progress = clamp(c.distance / (s.config.laps * n), 0, 1)
+    return
+  }
   for (let k = -4; k <= 4; k++) {
-    const d = squared(c, t.points[wrap(c.at + k, n)])
+    const idx = c.at + k
+    const d = squared(c, t.points[idx < 0 ? idx + n : idx >= n ? idx - n : idx])
     if (d < closest) {
       closest = d
       delta = k
@@ -510,10 +540,8 @@ function wallsAndTiming(s: State, t: Track, c: Car, i: number, dt: number, input
   }
   c.at = wrap(c.at + delta, n)
   c.distance += delta
-  const p = t.points[c.at],
-    h = heading(t, c.at)
-  const x = Math.cos(h),
-    z = -Math.sin(h)
+  const p = t.points[c.at]
+  const { angle: h, x, z } = frames[s.config.track][c.at]
   const side = (c.x - p.x) * x + (c.z - p.z) * z
   const edge = t.width / 2 - 1
   if (abs(side) > edge) {
@@ -530,7 +558,7 @@ function wallsAndTiming(s: State, t: Track, c: Car, i: number, dt: number, input
     c.stalled = 0
   } else if (input.gas && !c.stun) c.stalled += dt
   else c.stalled = 0
-  if (c.stalled > 3 || closest > t.width ** 2) {
+  if (c.stalled > 3) {
     c.distance = c.checkpoint
     place(c, t, i, s.cars.length, 1)
     c.rescues++
@@ -565,6 +593,7 @@ function collide(a: Car, b: Car) {
     a.speed *= 0.96
     b.speed *= 0.96
   }
+  return true
 }
 
 const podium = [15, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
@@ -615,21 +644,10 @@ function standings(s: State) {
   }
 }
 
-const timers = [
-  'stun',
-  'shield',
-  'boost',
-  'cooldown',
-  'fired',
-  'immunity',
-  'pickup',
-  'padLock',
-  'jumpLock',
-  'respawn',
-] as const
+const tickTimer = (seconds: number, dt: number) => (seconds - dt < 1e-9 ? 0 : seconds - dt)
 
 /** Run one fixed simulation tick. Missing controls mean coast, never repeat the last steering command. */
-export function step(s: State, inputs: Input[], dt: number): void {
+export function step(s: State, inputs: Input[], dt: number, contact?: (a: number, b: number) => void): void {
   if (s.done) return
   s.frame++
   s.time += dt
@@ -647,7 +665,17 @@ export function step(s: State, inputs: Input[], dt: number): void {
     const c = s.cars[i]
     if (c.finish || c.out) continue
     const wasOut = c.respawn > 0
-    for (const key of timers) c[key] = c[key] - dt < 1e-9 ? 0 : c[key] - dt
+    // Most timers are inactive. Avoid dynamic property lookups and writes on the hot path.
+    if (c.stun) c.stun = tickTimer(c.stun, dt)
+    if (c.shield) c.shield = tickTimer(c.shield, dt)
+    if (c.boost) c.boost = tickTimer(c.boost, dt)
+    if (c.cooldown) c.cooldown = tickTimer(c.cooldown, dt)
+    if (c.fired) c.fired = tickTimer(c.fired, dt)
+    if (c.immunity) c.immunity = tickTimer(c.immunity, dt)
+    if (c.pickup) c.pickup = tickTimer(c.pickup, dt)
+    if (c.padLock) c.padLock = tickTimer(c.padLock, dt)
+    if (c.jumpLock) c.jumpLock = tickTimer(c.jumpLock, dt)
+    if (c.respawn) c.respawn = tickTimer(c.respawn, dt)
     if (c.respawn) continue
     if (wasOut) {
       place(c, t, i, s.cars.length, s.time)
@@ -676,10 +704,11 @@ export function step(s: State, inputs: Input[], dt: number): void {
       if (t.radius && c.fired) c.pickup = 5.5
     }
     c.held = input.use
-    drive(c, driver.style, input, t, dt)
+    drive(c, driver.style, input, t.radius ? undefined : frames[s.config.track][c.at].angle, dt)
     wallsAndTiming(s, t, c, i, dt, input)
     pickups(s, t, c)
   }
-  for (let i = 0; i < s.cars.length; i++) for (let j = 0; j < i; j++) collide(s.cars[i], s.cars[j])
+  for (let i = 0; i < s.cars.length; i++)
+    for (let j = 0; j < i; j++) if (collide(s.cars[i], s.cars[j])) contact?.(i, j)
   standings(s)
 }

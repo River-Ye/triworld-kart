@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   series,
   fresh,
+  format,
   readSave,
   award,
   finishStage,
@@ -11,6 +12,12 @@ import {
   validDriver,
   makeCup,
 } from '../src/league.ts'
+test('圈速四捨五入跨分鐘時正確進位', () => {
+  assert.equal(format(0), '—')
+  assert.equal(format(59.994), '0:59.99')
+  assert.equal(format(59.999), '1:00.00')
+  assert.equal(format(119.999), '2:00.00')
+})
 test('16 盃覆蓋 30 張路線各兩次', () => {
   for (const [n, size] of [
     [10, 3],

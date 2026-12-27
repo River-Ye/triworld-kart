@@ -103,6 +103,86 @@ test('new invitation invalidates old one and invalid JSON does not reach the app
     false,
   )
 })
+async function reply(ws) {
+  return Promise.race([
+    once(ws, 'message').then(([data]) => JSON.parse(data.toString())),
+    once(ws, 'close').then(([code]) => ({ code })),
+  ])
+}
+async function gone(ws) {
+  const ended = once(ws, 'close')
+  ws.close(4001, 'switch')
+  await ended
+}
+test('a live seat cannot be replaced; the same player can reconnect after the transport drops', async (t) => {
+  const { auth, events, host, ticket } = await room(t)
+  const first = await auth({ ticket })
+  const { resume } = await reply(first)
+  const request = { resume, attempt: 'a'.repeat(24) }
+  const conflict = await reply(await auth(request))
+  assert.equal(conflict.code, 1013)
+  const id = events[0][1]
+  host.send(id, '{"ok":true}')
+  assert.deepEqual(await reply(first), { ok: true })
+  await gone(first)
+  const second = await auth(request)
+  const next = await reply(second)
+  assert.ok(next.resume)
+  assert.notEqual(next.resume, resume)
+  const confirmed = once(second, 'pong')
+  second.send('{"k":"input"}')
+  second.ping()
+  await confirmed
+  await gone(second)
+  assert.equal((await reply(await auth(request))).code, 1008)
+  const third = await auth({ resume: next.resume, attempt: 'b'.repeat(24) })
+  assert.ok((await reply(third)).resume)
+  assert.deepEqual(events, [
+    ['open', id],
+    ['message', id, '{"k":"input"}'],
+  ])
+})
+test('a lost grant can be retried only for the same pending recovery attempt', async (t) => {
+  const { auth, ticket } = await room(t)
+  const original = await auth({ ticket })
+  const { resume } = await reply(original)
+  await gone(original)
+  const request = { resume, attempt: 'a'.repeat(24) }
+  const lost = await auth(request)
+  await reply(lost)
+  await gone(lost)
+  assert.equal((await reply(await auth({ resume }))).code, 1008)
+  assert.equal((await reply(await auth({ resume, attempt: 'b'.repeat(24) }))).code, 1008)
+  const retry = await reply(await auth(request))
+  assert.ok(retry.resume)
+  assert.notEqual(retry.resume, resume)
+})
+test('the server checks the reservation deadline even when the timer callback is delayed', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 })
+  // The client can report close before the server has processed it. Do not advance
+  // the fake clock until both sides have observed the real TCP disconnect.
+  const connections = []
+  const upgrade = WS.WebSocketServer.prototype.handleUpgrade
+  t.mock.method(WS.WebSocketServer.prototype, 'handleUpgrade', function (req, conn, head, accept) {
+    return upgrade.call(this, req, conn, head, (ws, ...args) => {
+      accept(ws, ...args)
+      connections.push(once(ws, 'close'))
+    })
+  })
+  const { auth, ticket } = await room(t)
+  const first = await auth({ ticket })
+  const { resume } = await reply(first)
+  await gone(first)
+  await connections[0]
+  t.mock.timers.tick(29999)
+  const second = await auth({ resume })
+  const next = await reply(second)
+  assert.ok(next.resume)
+  await gone(second)
+  await connections[1]
+  t.mock.timers.tick(30000)
+  assert.equal((await reply(await auth({ resume: next.resume }))).code, 1008)
+})
 test('twelve independent seats share the same server and each receive the race state', async (t) => {
   const { host, auth, events } = await room(t)
   const clients = []

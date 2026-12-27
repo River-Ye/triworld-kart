@@ -51,6 +51,7 @@ import {
 } from './ui'
 
 declare const __BUILD__: string
+declare const __VERSION__: string
 const app = document.querySelector<HTMLElement>('#app')!
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!
 const dialog = document.querySelector<HTMLDialogElement>('#dialog')!
@@ -153,11 +154,20 @@ let seatsForSaves: number[] = []
 const seatProfile = (i: number) => db.list[seatsForSaves[i]] ?? profile
 let committed = false,
   review: Save | undefined
+let portraitFrame = 0
 const scene = (name: string, html: string) => {
+  cancelAnimationFrame(portraitFrame)
+  const preserve = name === page && (name === 'page garage' || name === 'page courses')
+  const columns = ['.driver', '.settings', '.roster', '.tracks']
+  const offsets = preserve ? columns.map((selector) => app.querySelector(selector)?.scrollTop) : []
+  const top = preserve ? app.scrollTop : 0
   page = name
   app.className = name
   app.innerHTML = html
-  app.scrollTop = 0
+  app.scrollTop = top
+  offsets.forEach((offset, i) => {
+    if (offset) app.querySelector(columns[i])!.scrollTop = offset
+  })
 }
 const seat = (i: number): Driver => ({
   id: i === 0 ? profile.id : (profile.id + 10 * i + i) % 30,
@@ -168,6 +178,8 @@ const seat = (i: number): Driver => ({
 const choice = (id: string, items: string[], index: number) => picker(id, items, index)
 function stopRace() {
   cancelAnimationFrame(frame)
+  frozenFrame = -1
+  pauseNotice = 0
   game = undefined
   paused = false
   controls.enabled = false
@@ -200,7 +212,7 @@ function home() {
  <div class="splash">
  <div class="brand"><h1><span>三界</span>卡丁車</h1><div>${flag} TRIWORLD KART ${flag}</div></div>
  <div class="menus">${homeButton('solo', 'Flag', '單人競速', '1P') + homeButton('local', 'Users', '本機多人', '2–4P') + homeButton('lan', 'Wifi', '區網對戰', '12P') + homeButton('profile', 'Trophy', '職涯收藏', '')}</div>
- </div><footer><span>${ic('Gamepad2')} ${esc(profile.name)}</span><span>${ic('Trophy')} ${profile.wins} 勝</span><small>V1.0　${__BUILD__}</small></footer>`,
+ </div><footer><span>${ic('Gamepad2')} ${esc(profile.name)}</span><span>${ic('Trophy')} ${profile.wins} 勝</span><small>V${__VERSION__}　${__BUILD__}</small></footer>`,
   )
 }
 function lan() {
@@ -284,7 +296,7 @@ function garage() {
  <small>${guides[active]}</small></aside><div class="roster">${drivers.map((r, i) => b('pick:' + i, `<span data-driver="${i}">${r.icon}</span><small>${r.name}</small>`, 'tile' + (d.id === i ? ' selected' : ''), r.name)).join('')}</div></div>
  <div class="foot"><span>${ic('Users')} ${local.map((r, i) => 'P' + (i + 1) + ' ' + drivers[r.id].name).join('　')}</span>${next(kind === 'join' ? 'connect' : 'courses', kind === 'join' ? '加入房間' : '選擇賽事')}</div>`,
   )
-  let ids = [d.id, ...drivers.map((_, i) => i).filter((i) => i !== d.id)]
+  const ids = [d.id, ...drivers.map((_, i) => i).filter((i) => i !== d.id)]
   const draw = () => {
     if (page !== 'page garage' || d !== local[active] || !ids.length) return
     const v = renderer()
@@ -295,9 +307,9 @@ function garage() {
         .querySelectorAll<HTMLElement>('[data-driver="' + id + '"]')
         .forEach((el) => (el.innerHTML = `<img src="${src}" alt="">`))
     }
-    if (ids.length) requestAnimationFrame(draw)
+    if (ids.length) portraitFrame = requestAnimationFrame(draw)
   }
-  requestAnimationFrame(draw)
+  portraitFrame = requestAnimationFrame(draw)
 }
 const options = () => Object.keys(modes).filter((m) => kind === 'solo' || m !== 'time') as Mode[]
 const rounds = () =>
@@ -427,7 +439,10 @@ let invitation = 'race',
   disconnectAt = 0
 const clients = () => [...grid.members].filter(([, m]) => !m.pad)
 function tell(data: unknown) {
-  for (const [peer] of clients()) network?.send(peer, data)
+  network?.sendMany(
+    clients().map(([peer]) => peer),
+    data,
+  )
 }
 function initNet() {
   if (network) return network
@@ -749,6 +764,10 @@ function observe(t: number) {
   }
   return stale
 }
+// Keep the network clock alive during a pause, but reuse the frozen WebGL frame.
+let frozenFrame = -1
+let pauseNotice = 0
+window.addEventListener('resize', () => (frozenFrame = -1))
 function loop(t: number) {
   if (!game || page !== 'playing') return
   frame = requestAnimationFrame(loop)
@@ -786,10 +805,18 @@ function loop(t: number) {
       return
     }
   }
-  if (paused && server) say('房主已暫停比賽')
+  if (paused && server && (!pauseNotice || t - pauseNotice > 3000)) {
+    say('房主已暫停比賽')
+    pauseNotice = t
+  } else if (!paused && pauseNotice) {
+    if (toast.textContent === '房主已暫停比賽') toast.className = ''
+    pauseNotice = 0
+  }
+  if (paused && frozenFrame === s.frame) return
+  frozenFrame = paused ? s.frame : -1
   const cameras = assigned.map((i) => (s.cars[i].out ? (s.order.find((j) => !s.cars[j].out) ?? i) : i))
   view!.render(s, cameras)
-  if (t - lastPaint > 55) {
+  if (paused || t - lastPaint > 55) {
     lastPaint = t
     updateHud(s, assigned)
     fx.engine(paused ? 0 : s.cars[assigned[0]].speed)
@@ -1139,6 +1166,7 @@ async function action(key: string) {
       break
     case 'touch':
       showTouch = !showTouch
+      frozenFrame = -1
       if (game) app.innerHTML = hud(game, assigned, showTouch)
       pause()
       break

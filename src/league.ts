@@ -246,5 +246,6 @@ export function award(
 }
 export function format(sec: number) {
   if (!(sec > 0)) return '—'
-  return Math.floor(sec / 60) + ':' + (sec % 60).toFixed(2).padStart(5, '0')
+  const ticks = Math.round(sec * 100)
+  return Math.floor(ticks / 6000) + ':' + ((ticks % 6000) / 100).toFixed(2).padStart(5, '0')
 }

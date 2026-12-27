@@ -27,3 +27,21 @@ test('失聯及恢復以房主最後訊號為準', () => {
   assert.equal(clock(0, 29000), 1)
   assert.equal(clock(0, 31000), 0)
 })
+for (const total of [2, 4, 8, 12])
+  test(total + ' players: stale and delayed input bursts stay seat-local', () => {
+    const grid = new Grid([me])
+    for (let i = 1; i < total; i++) grid.take('p' + i, [me])
+    for (let seq = 1; seq <= 180; seq++) {
+      for (let i = 1; i < total; i++) {
+        const x = { turn: i / 12, gas: true, brake: false, drift: false, use: false, reset: false }
+        const peer = 'p' + i
+        grid.feed(peer, [x], seq, seq * 33)
+        grid.feed(peer, [{ ...x, turn: 0 }], seq - 1, seq * 33 + 5)
+        grid.feed(peer, [{ ...x, turn: 0 }], seq + 10, NaN)
+        assert.equal(grid.at(i, seq * 33 + 10)?.turn, x.turn)
+      }
+    }
+    grid.remove('p1')
+    assert.equal(grid.at(1, 180 * 33 + 50), undefined)
+    for (let i = 2; i < total; i++) assert.equal(grid.at(i, 180 * 33 + 450), undefined)
+  })

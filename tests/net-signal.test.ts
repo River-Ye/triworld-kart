@@ -30,8 +30,21 @@ test('reject voice, video, relay and oversized signals', () => {
     'm=audio 9 test',
     'm=video 2 test',
     'a=candidate:3 1 udp 2 192.0.2.3 9 typ relay',
+    'a=candidate:4 1 udp 3 peer.local 123 typ relay typ host',
+    'a=x:' + '碼'.repeat(8800),
     'a=x:' + 'a'.repeat(30000),
   ]) {
     assert.throws(() => encodeSignal(nonce, { type: 'offer', sdp: sdp + line + '\r\n' }))
   }
+})
+test('a duplicate QR fragment must be identical and failed fragments cannot replace a valid one', () => {
+  const text = sdp + Array.from({ length: 220 }, (_, i) => 'a=x:' + i + '-' + i ** 5 + '\r\n').join('')
+  const frames = encodeSignal(nonce, { type: 'offer', sdp: text })
+  const reader = new SignalReader('offer')
+  reader.read(frames[0])
+  const tail = frames[0].endsWith('a') ? 'b' : 'a'
+  assert.throws(() => reader.read(frames[0].slice(0, -1) + tail))
+  let result
+  for (const frame of frames.slice(1)) result = reader.read(frame)
+  assert.equal(result?.description.sdp, text)
 })

@@ -35,16 +35,23 @@ export class Grid {
     const m = this.members.get(peer)
     if (
       !m ||
+      !Number.isFinite(time) ||
+      time < 0 ||
       !isInt(seq, Number.MAX_SAFE_INTEGER) ||
       seq <= m.last ||
       !Array.isArray(inputs) ||
       inputs.length !== m.seats.length
     )
       return
-    const checked = inputs.map(parseInput)
-    if (checked.some((i) => !i)) return
+    // Validate every seat before updating any of them, including sparse arrays.
+    const checked: Input[] = []
+    for (let i = 0; i < inputs.length; i++) {
+      const input = parseInput(inputs[i])
+      if (!input) return
+      checked.push(input)
+    }
     m.last = seq
-    m.seats.forEach((id, i) => this.values.set(id, { x: checked[i]!, t: time }))
+    for (let i = 0; i < m.seats.length; i++) this.values.set(m.seats[i], { x: checked[i], t: time })
   }
   at(id: number, now: number) {
     const v = this.values.get(id)
