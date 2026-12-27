@@ -319,15 +319,37 @@ function seek(s: State, i: number, arena: boolean): number {
   return best
 }
 
-function hit(s: State, source: number, j: number, amount: number, arena: boolean) {
+// Optional local measurement only. Never part of a save, network snapshot or RNG sequence.
+export type ItemObserver = (
+  kind: 'box' | 'refill' | 'use' | 'hit' | 'blocked' | 'immune' | 'swap' | 'boost' | 'shield',
+  source: number,
+  item: string,
+  target?: number,
+) => void
+
+function hit(
+  s: State,
+  source: number,
+  j: number,
+  amount: number,
+  arena: boolean,
+  item: string,
+  observe?: ItemObserver,
+) {
   const c = s.cars[j]
-  if (c.out || c.respawn || c.immunity || c.finish) return
+  if (c.out || c.respawn || c.finish) return
+  if (c.immunity) {
+    observe?.('immune', source, item, j)
+    return
+  }
   if (c.shield > 0) {
     c.shield = 0
     c.immunity = 0.45
+    observe?.('blocked', source, item, j)
     return
   }
   c.stun = amount
+  observe?.('hit', source, item, j)
   c.speed *= 0.48
   c.immunity = amount + 0.85
   c.drift = c.boost = 0
@@ -343,21 +365,24 @@ function hit(s: State, source: number, j: number, amount: number, arena: boolean
   }
 }
 
-function fire(s: State, i: number, t: Track) {
+function fire(s: State, i: number, t: Track, observe?: ItemObserver) {
   const c = s.cars[i],
     item = c.item,
     arena = t.radius > 0
   if (!item || c.cooldown > 0 || c.stun > 0) return
   c.item = ''
+  observe?.('use', i, item)
   c.cooldown = 0.45
   c.fired = 0.32
   c.target = -1
   if (item === '能量盾') {
     c.shield = 5
+    observe?.('shield', i, item)
     return
   }
   if (item === '渦輪瓶') {
     c.boost = 1.95
+    observe?.('boost', i, item)
     if (s.config.mode === 'team') {
       for (let j = i % 2; j < s.cars.length; j += 2) s.cars[j].boost = Math.max(1.15, s.cars[j].boost)
     }
@@ -367,15 +392,19 @@ function fire(s: State, i: number, t: Track) {
     const radius = item === '脈衝波' ? 23 : 52
     for (let j = 0; j < s.cars.length; j++) {
       if (!validTarget(s, i, j) || squared(c, s.cars[j]) > radius * radius) continue
-      hit(s, i, j, item === '龍捲風' ? 1.01 : 0.65, arena)
+      hit(s, i, j, item === '龍捲風' ? 1.01 : 0.65, arena, item, observe)
       c.target = j
     }
-    if (item === '磁力場' || c.target < 0) c.boost = 0.82
+    if (item === '磁力場' || c.target < 0) {
+      c.boost = 0.82
+      observe?.('boost', i, item)
+    }
     return
   }
   const j = seek(s, i, arena)
   if (j < 0) {
     c.shield = 3
+    observe?.('shield', i, item)
     return
   }
   c.target = j
@@ -390,10 +419,14 @@ function fire(s: State, i: number, t: Track) {
         b[k] = v
       }
       c.immunity = b.immunity = 0.8
-    } else c.boost = 1.6
+      observe?.('swap', i, item, j)
+    } else {
+      c.boost = 1.6
+      observe?.('boost', i, item)
+    }
     return
   }
-  hit(s, i, j, 0.78, arena)
+  hit(s, i, j, 0.78, arena, item, observe)
 }
 
 // Each red/blue pair shares one of six profiles. Preserve the 0..11 range,
@@ -481,7 +514,7 @@ function drive(c: Car, style: number, input: Input, roadAngle: number | undefine
   }
 }
 
-function pickups(s: State, t: Track, c: Car) {
+function pickups(s: State, t: Track, c: Car, i: number, observe?: ItemObserver) {
   const arena = !!t.radius
   const on = (zones: number[], r: number) =>
     arena
@@ -502,6 +535,7 @@ function pickups(s: State, t: Track, c: Car) {
   if (arena) c.item = roll < 0.61 ? '流星彈' : roll < 0.8 ? '脈衝波' : '能量盾'
   else if (s.config.mode === 'party' && roll < 0.55) c.item = tricks[Math.floor(rng(s) * tricks.length)]
   else c.item = armory[Math.floor(rng(s) * armory.length)]
+  observe?.(arena && !on(t.boxes, 5) ? 'refill' : 'box', i, c.item)
   c.pickup = arena ? 3.1 : 1.1
 }
 
@@ -647,7 +681,13 @@ function standings(s: State) {
 const tickTimer = (seconds: number, dt: number) => (seconds - dt < 1e-9 ? 0 : seconds - dt)
 
 /** Run one fixed simulation tick. Missing controls mean coast, never repeat the last steering command. */
-export function step(s: State, inputs: Input[], dt: number, contact?: (a: number, b: number) => void): void {
+export function step(
+  s: State,
+  inputs: Input[],
+  dt: number,
+  contact?: (a: number, b: number) => void,
+  observe?: ItemObserver,
+): void {
   if (s.done) return
   s.frame++
   s.time += dt
@@ -700,13 +740,13 @@ export function step(s: State, inputs: Input[], dt: number, contact?: (a: number
       continue
     }
     if (input.use && !c.held) {
-      fire(s, i, t)
+      fire(s, i, t, observe)
       if (t.radius && c.fired) c.pickup = 5.5
     }
     c.held = input.use
     drive(c, driver.style, input, t.radius ? undefined : frames[s.config.track][c.at].angle, dt)
     wallsAndTiming(s, t, c, i, dt, input)
-    pickups(s, t, c)
+    pickups(s, t, c, i, observe)
   }
   for (let i = 0; i < s.cars.length; i++)
     for (let j = 0; j < i; j++) if (collide(s.cars[i], s.cars[j])) contact?.(i, j)
