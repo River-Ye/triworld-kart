@@ -53,6 +53,13 @@ function stats() {
     items: {} as Record<string, ReturnType<typeof itemStats>>,
   }
 }
+// Scramble the schedule so nearby track IDs and repeat indices do not cluster the first draw.
+function heatSeed(track: number, heat: number) {
+  let x = 71303 + track + heat * tracks.length
+  x = Math.imul(x ^ (x >>> 16), 0x21f0aaad)
+  x = Math.imul(x ^ (x >>> 15), 0x735a2d97)
+  return (x ^ (x >>> 15)) >>> 0
+}
 const data: Record<string, ReturnType<typeof stats>> = {}
 const log = [
   'track,mode,heat,seed,seconds,box,refill,uses,hits,blocked,immune,swaps,rapidHits,stunPct,winnerSlot,winnerDriver,leaderMargin',
@@ -65,11 +72,11 @@ for (let track = 0; track < tracks.length; track++) {
     for (let heat = start; heat < start + repeats; heat++) {
       const drivers = Array.from({ length: 12 }, (_, i) => ({
         id: (i + track * 7 + heat * 11) % 30,
-        style: (i + track + Math.floor(heat / 2) * 3 + heat) % 5,
+        style: (i + track + heat) % 5,
         ai: true,
       }))
       const s = createRace({ track, mode, laps: 3, drivers })
-      const seed = (s.seed = (s.seed + Math.imul(heat, 2654435761)) >>> 0)
+      const seed = (s.seed = heatSeed(track, heat))
       const initial = [
         total.box,
         total.refill,
@@ -198,7 +205,7 @@ function describe(values: number[]) {
   values.sort((a, b) => a - b)
   return {
     min: round(values[0]),
-    median: round(values[Math.floor(values.length / 2)]),
+    median: round((values[Math.floor((values.length - 1) / 2)] + values[Math.floor(values.length / 2)]) / 2),
     mean: round(values.reduce((a, b) => a + b, 0) / values.length),
     p95: round(values[Math.ceil(values.length * 0.95) - 1]),
     max: round(values[values.length - 1]),
