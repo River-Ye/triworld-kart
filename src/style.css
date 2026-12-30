@@ -1361,6 +1361,13 @@ body:has(.playing .hud:not(.split1) ~ .touch) #game,
 #about p {
   margin-top: 0.6em;
 }
+.intro a,
+#guide-link a {
+  color: var(--aqua);
+  text-underline-offset: 4px;
+  display: inline-block;
+  padding: 8px 0;
+}
 #about button:first-child {
   float: right;
   padding: 0;

@@ -29,6 +29,23 @@ test('Google can crawl the game and discover its sitemap without invitation or s
   const xml = read('public/sitemap.xml')
   assert.deepEqual(
     [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1]),
-    [url],
+    [url, url + 'race-guide.html'],
   )
+})
+
+test('the racing guide works without JavaScript and links to the playable game', () => {
+  const home = read('index.html')
+  const guide = read('public/race-guide.html')
+  const canonical = url + 'race-guide.html'
+  assert.ok(home.includes('href="./race-guide.html"'))
+  assert.ok(guide.includes('href="./"'))
+  assert.ok(guide.includes('rel="canonical" href="' + canonical + '"'))
+  assert.ok(guide.includes('property="og:url" content="' + canonical + '"'))
+  assert.doesNotMatch(guide, /noindex|nofollow|<script(?! type="application\/ld\+json")/i)
+  const data = JSON.parse(guide.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)![1])
+  assert.equal(data.url, canonical)
+  assert.equal(data.about.url, url)
+  assert.match(guide, /<h1>.*攻略.*<\/h1>/)
+  assert.match(guide, /AI 補位/)
+  assert.match(guide, /甩尾/)
 })

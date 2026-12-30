@@ -224,3 +224,15 @@ test('the public overview is readable on phones and leaves the race menu usable'
   await act(page, 'solo').click()
   await expect(about).toBeHidden()
 })
+
+test('the overview links to a mobile racing guide with a way back to the main menu', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.getByRole('button', { name: '遊戲介紹', exact: true }).click()
+  await page.getByRole('link', { name: /甩尾與雙人對戰攻略/ }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('攻略')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole('link', { name: '雙人對戰', exact: true }).click()
+  await expect(page.locator('#players')).toBeInViewport()
+  await page.getByRole('link', { name: '開始玩三界卡丁車' }).click()
+  await expect(act(page, 'solo')).toBeVisible()
+})

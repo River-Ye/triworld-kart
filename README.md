@@ -1,6 +1,6 @@
 # 三界卡丁車 · Triworld Kart
 
-[直接開始遊戲](https://kart.riverye.com/)　·　[用 Docker 啟動](#用-docker-啟動)　·　[賽道與車手圖鑑](docs/catalog.md)　·　[30 條賽道俯視圖](docs/circuits.svg)　·　[模擬測試結果](docs/simulation.md)　·　[AI 道具平衡](docs/item-balance.md)
+[直接開始遊戲](https://kart.riverye.com/)　·　[甩尾與雙人對戰攻略](https://kart.riverye.com/race-guide.html)　·　[用 Docker 啟動](#用-docker-啟動)　·　[賽道與車手圖鑑](docs/catalog.md)　·　[30 條賽道俯視圖](docs/circuits.svg)　·　[模擬測試結果](docs/simulation.md)　·　[AI 道具平衡](docs/item-balance.md)
 
 ![台灣海岸賽道上的黑熊車手](public/cover.png)
 
