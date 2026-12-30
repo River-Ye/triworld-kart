@@ -1,6 +1,8 @@
 import { defineConfig } from '@playwright/test'
 
-const baseURL = 'http://127.0.0.1:4872'
+// Setting KART_PORT targets an already running Compose service.
+const port = process.env.KART_PORT
+const baseURL = `http://127.0.0.1:${port || 4872}`
 
 export default defineConfig({
   testDir: './e2e',
@@ -17,9 +19,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  webServer: {
-    command: 'npm run preview -- --port 4872 --strictPort',
-    url: baseURL,
-    reuseExistingServer: false,
-  },
+  webServer: port
+    ? undefined
+    : {
+        command: 'npm run preview -- --port 4872 --strictPort',
+        url: baseURL,
+        reuseExistingServer: false,
+      },
 })

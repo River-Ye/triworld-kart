@@ -26,7 +26,15 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: npm test
       - run: npm run build
-      - run: npx playwright test e2e/race.spec.ts
+      - name: Verify Docker against the Pages build
+        run: |
+          docker compose up --build --wait --wait-timeout 60
+          node scripts/check-docker.mjs
+      - run: npx playwright test e2e/race.spec.ts e2e/audio.spec.ts
+        env:
+          KART_PORT: '8313'
+      - if: always()
+        run: docker compose down
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

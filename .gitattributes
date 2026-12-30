@@ -1,0 +1,5 @@
+# Preserve the same build inputs when checked out on Windows.
+* text=auto eol=lf
+*.png binary
+*.wav binary
+*.mp3 binary

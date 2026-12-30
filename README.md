@@ -1,10 +1,67 @@
 # 三界卡丁車 · Triworld Kart
 
-[直接開始遊戲](https://kart.riverye.com/)　·　[賽道與車手圖鑑](docs/catalog.md)　·　[30 條賽道俯視圖](docs/circuits.svg)　·　[模擬測試結果](docs/simulation.md)　·　[AI 道具平衡](docs/item-balance.md)
+[直接開始遊戲](https://kart.riverye.com/)　·　[用 Docker 啟動](#用-docker-啟動)　·　[賽道與車手圖鑑](docs/catalog.md)　·　[30 條賽道俯視圖](docs/circuits.svg)　·　[模擬測試結果](docs/simulation.md)　·　[AI 道具平衡](docs/item-balance.md)
 
 ![台灣海岸賽道上的黑熊車手](public/cover.png)
 
 繁體中文 3D 派對賽車。台灣環島、天空群島和星際快遞各有 10 條競速賽道、10 位原創車手。首場即可跨世界選角，每位車手能選均衡、極速、加速、靈活或甩尾。三座競技場另外計算。
+
+## 用 Docker 啟動
+
+Docker 提供本機網頁版，遊戲由支援 WebGL 2 的瀏覽器執行。支援 Linux 容器的 x86-64（Intel／AMD）與 ARM64（含 Apple Silicon）電腦。主機不用安裝 Node.js、npm 或 Electron，也不用把顯示卡交給容器。
+
+1. Windows 或 macOS 可安裝 Docker Desktop。Windows 請使用 Linux 容器。Linux 可安裝 Docker Engine、Buildx 和 Compose 外掛。請確認 Docker 已啟動，且 `docker compose version` 可執行。[Docker 安裝說明](https://docs.docker.com/compose/install/)
+2. 在 PowerShell 或終端機執行下列指令。若已下載[原始碼 ZIP](https://github.com/River-Ye/triworld-kart/archive/refs/heads/main.zip)，解壓縮後進入含 `compose.yaml` 的資料夾，直接執行最後一行。首次建置需要連網下載映像與相依套件。
+
+```sh
+git clone https://github.com/River-Ye/triworld-kart.git
+cd triworld-kart
+docker compose up --build -d --wait
+```
+
+等候服務通過健康檢查後，開啟 [http://127.0.0.1:8313/](http://127.0.0.1:8313/)，選「單人競速」即可開始。之後可離線從本機容器載入遊戲。若要免開容器遊玩，請先確認瀏覽器顯示「離線資源就緒」，並保留網站資料。
+
+| 操作 | 在專案目錄執行 |
+| --- | --- |
+| 查看狀態與連接埠 | `docker compose ps` |
+| 查看啟動紀錄 | `docker compose logs --tail=50 web` |
+| 暫停服務、保留容器 | `docker compose stop` |
+| 再次啟動已停止的容器 | `docker compose start` |
+| 更新 Git 版本 | `git pull --ff-only` 後執行 `docker compose up --build -d --wait` |
+| 移除這個專案的容器與網路 | `docker compose down` |
+
+進度存在各自的瀏覽器。`docker compose down` 會保留瀏覽器存檔。換電腦、網址或連接埠前，先從「職涯收藏」匯出備份，換到新網址再匯入。更新後若看到舊版，請關閉該網址所有分頁再開啟。
+
+### 改連接埠或讓手機連線
+
+預設只開放本機。若 8313 已被占用，在 `compose.yaml` 同層建立 `.env`，寫入 `KART_PORT=8314`，再執行 `docker compose up -d --wait`，改開 [http://127.0.0.1:8314/](http://127.0.0.1:8314/)。
+
+只想讓手機在可信任的私人 Wi-Fi 載入遊戲時，可以把下列內容放進 `.env`。請將範例 IP 換成執行 Docker 的電腦在區網內的 IPv4 位址，再執行 `docker compose up -d --wait`。手機連上相同 Wi-Fi 後開啟 `http://192.168.1.20:8313/`。不再分享時移除 `KART_BIND` 並重新執行啟動指令。
+
+```dotenv
+KART_BIND=192.168.1.20
+KART_PORT=8313
+```
+
+一般區網 HTTP 網址適合單人遊玩。遊戲的 WebRTC 雙向配對、相機和離線快取需要安全來源。多人對戰可讓各台電腦從各自的 `127.0.0.1` 開啟同一版遊戲，或讓手機與電腦一起使用 [HTTPS 正式站](https://kart.riverye.com/)。自行架設時也可在容器前方配置具受信任憑證的 HTTPS 反向代理。房主仍由玩家在遊戲內建立。Mac App 的單掃開房與原生離線封裝請參考[聚會模式](#聚會模式)與[開發與驗證](#開發與驗證)。
+
+### 將映像帶到離線電腦
+
+在可連網的電腦上，依目標電腦的 CPU 建置並匯出映像。以下為 x86-64 範例。Apple Silicon 或其他 ARM64 電腦請將這兩組指令中的 `amd64` 全部換成 `arm64`。
+
+```sh
+docker buildx build --platform linux/amd64 --load -t triworld-kart:1.3.0-amd64 .
+docker image save -o triworld-kart-1.3.0-amd64.tar triworld-kart:1.3.0-amd64
+```
+
+將檔案複製到已安裝 Docker 的目標電腦，執行下列指令。若收到的是壓縮檔，將 `-i` 後的檔名換成實際的 `.tar.gz` 檔名即可。請先停止占用 8313 的服務，或改用其他主機連接埠。
+
+```sh
+docker image load -i triworld-kart-1.3.0-amd64.tar
+docker run --rm -d --name triworld-kart -p 127.0.0.1:8313:8080 triworld-kart:1.3.0-amd64
+```
+
+開啟 [http://127.0.0.1:8313/](http://127.0.0.1:8313/) 即可遊玩。結束後執行 `docker stop triworld-kart`。
 
 ## 第一次遊玩
 
@@ -56,7 +113,9 @@
 
 ## 開發與驗證
 
-使用 Node.js 24 以上與 npm。瀏覽器測試需已安裝 Chrome。Apple Silicon 離線包在 macOS 建置。
+只用 Docker 也能執行單元測試。在專案目錄執行 `docker build --target test --progress=plain .`。正式映像只會從建置階段複製 `dist/`，由非 root 的 Caddy 提供靜態檔案。
+
+若在主機開發，使用 Node.js 24 以上與 npm。瀏覽器測試需已安裝 Chrome。Apple Silicon 離線包在 macOS 建置。
 
 ```sh
 npm ci
@@ -69,7 +128,9 @@ npm run mac
 node scripts/check-mac.mjs
 ```
 
-`npm run build` 產生可部署到子路徑的 `dist/`，內含快取清單與 Git 短版號。`npm run mac` 將 App 輸出至 `release/Triworld Kart-darwin-arm64/`。若需要在可信任區網測試一次性網址，可執行 `node scripts/check-lan.mjs`。它會暫時開啟區網服務，以同機全新 Chrome 環境模擬手機加入。共用網路請勿執行這項測試。
+`npm run build` 產生可部署到子路徑的 `dist/`，內含快取清單與區網配對版號。版號由 TypeScript 遊戲程式和套件清單計算，讓 Git、ZIP 與 Docker 建置可以互相配對。原有 1.3.0 客戶端保留 `bb67cf02`。`npm run mac` 將 App 輸出至 `release/Triworld Kart-darwin-arm64/`。若需要在可信任區網測試一次性網址，可執行 `node scripts/check-lan.mjs`。它會暫時開啟區網服務，以同機全新 Chrome 環境模擬手機加入。共用網路請勿執行這項測試。
+
+比對與瀏覽器測試都會連到 `127.0.0.1`。若先前開啟了區網分享，請先移除 `.env` 裡的 `KART_BIND`。如要比對 Docker 與本機建置，請執行 `npm run build` 和 `docker compose up --build -d --wait`，再執行 `node scripts/check-docker.mjs`。自訂連接埠時，請在終端機設定與 Compose 相同的 `KART_PORT` 環境變數。`npm run e2e` 會在設定該變數時直接測試容器，未設定時則自行啟動 Vite 預覽。要測試預設容器，可在 macOS 或 Linux 執行 `KART_PORT=8313 npm run e2e`。在 PowerShell 先執行 `$env:KART_PORT = "8313"`，再執行 `npm run e2e`。
 
 ### 重跑完整測試
 
@@ -104,6 +165,6 @@ node scripts/check-party.mjs 1 --ranks
 
 瀏覽器會按網域分開保存進度。舊網頁有存檔時，請在仍可開啟的舊分頁或舊版離線快取中，從「職涯收藏」逐一匯出車手及需要的續跑賽程，再到新網址匯入。請勿先清除原站資料。Mac App 仍使用本機存檔。
 
-推送 main 會執行單元測試、建置與 Chrome 核心流程，再由 GitHub Actions 發布 Pages。要退回舊版可在 main 上還原異常變更並重新部署，再從同一提交重建 Mac 版。更新前請先匯出備份。
+推送 main 會執行單元測試、建置、比對 Docker 與 Pages 網站檔案，並讓 Chrome 在容器提供的網站執行核心流程，再由 GitHub Actions 發布 Pages。要退回舊版可在 main 上還原異常變更並重新部署，再從同一提交重建 Mac 版。更新前請先匯出備份。
 
 原創 3D 車手、賽道和場景由程式生成。封面是為本作以 ImageGen 製作的原創插畫。原創配樂《Overdrive》及碰撞、命中與護盾音效用 OpenAI Sound 產生，再剪輯、調整音量與製作循環。字型、圖示及其他相依套件資訊見 [第三方聲明](public/NOTICES.txt)。

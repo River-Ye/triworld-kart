@@ -1,0 +1,18 @@
+# Only the web build inputs and the optional unit-test target enter BuildKit.
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!vite.config.ts
+!index.html
+!scripts/client-build.mjs
+!scripts/offline.mjs
+!public/**
+!src/**
+!tests/*.test.*
+!mac/server.cjs
+!mac/library.cjs
+!Caddyfile
+**/.DS_Store
+**/.env*
+**/node_modules
