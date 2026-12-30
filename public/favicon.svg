@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <title>三界卡丁車 · 競速頭盔</title>
+  <defs>
+    <linearGradient id="track" x2=".4" y2="1">
+      <stop stop-color="#1857cd"/><stop offset="1" stop-color="#08143d"/>
+    </linearGradient>
+    <linearGradient id="shell" x2=".4" y2="1">
+      <stop stop-color="#fff16e"/><stop offset=".6" stop-color="#ffcb1c"/><stop offset="1" stop-color="#ff8120"/>
+    </linearGradient>
+    <linearGradient id="glass" x2="0" y2="1">
+      <stop stop-color="#3868a8"/><stop offset=".46" stop-color="#122a54"/><stop offset="1" stop-color="#0c1433"/>
+    </linearGradient>
+  </defs>
+  <rect width="96" height="96" rx="22" fill="url(#track)"/>
+  <path fill="white" d="M6 22h11v11H6zm11-11h11v11H17zm0 22h11v11H17zM6 44h11v11H6z"/>
+  <path fill="#ff4137" d="M4 63h27v6H9Zm6 11h27v5H17Z"/>
+  <g transform="rotate(-10 51 48)">
+    <path d="M25 72Q13 54 21 34C29 12 52 7 68 17Q81 25 82 45L87 66Q83 80 51 80Z" fill="url(#shell)" stroke="#0b1e48" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M37 15Q51 10 60 15L69 32 55 34Z" fill="#f74331"/>
+    <path d="M44 35Q63 30 83 33L85 54Q72 62 51 58C39 55 34 41 44 35Z" fill="url(#glass)" stroke="#081836" stroke-width="3"/>
+    <path fill="#76dfff" d="m48 39 14-2-11 14-5-4Zm19-2h6L60 53h-5Z"/>
+    <path d="m28 54 2 11 25 11-13-12Z" fill="#f74428"/>
+    <path d="m66 66 15-3-2 5-12 2Z" fill="#192041"/>
+    <circle cx="32" cy="44" r="5" fill="#11224e"/>
+    <circle cx="32" cy="44" r="2" fill="#fff6bf"/>
+  </g>
+</svg>
