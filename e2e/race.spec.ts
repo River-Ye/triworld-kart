@@ -201,18 +201,24 @@ test('the public overview is readable on phones and leaves the race menu usable'
   ]) {
     await page.setViewportSize({ width, height })
     await expect(about).toBeInViewport()
-    const collisions = await about.evaluate((trigger) => {
-      const a = trigger.getBoundingClientRect()
-      return [...document.querySelectorAll('.brand,.tools .icon,.menu')]
-        .filter((el) => {
-          const b = el.getBoundingClientRect()
-          return (
-            Math.min(a.right, b.right) > Math.max(a.left, b.left) &&
-            Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)
-          )
-        })
-        .map((el) => el.className)
-    })
+    const tip = page.getByRole('link', { name: /雙人分割畫面教學/ })
+    await expect(tip).toBeInViewport({ ratio: 1 })
+    await tip.click({ trial: true })
+    const collisions = await page.locator('.about-trigger,.race-tip').evaluateAll((triggers) =>
+      triggers.flatMap((trigger) => {
+        const a = trigger.getBoundingClientRect()
+        return [...document.querySelectorAll('.brand,.tools .icon,.menu,.race-tip,footer')]
+          .filter((el) => {
+            if (el === trigger) return false
+            const b = el.getBoundingClientRect()
+            return (
+              Math.min(a.right, b.right) > Math.max(a.left, b.left) &&
+              Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)
+            )
+          })
+          .map((el) => el.className)
+      }),
+    )
     expect(collisions, width + ' × ' + height).toEqual([])
     await about.click()
     await expect(page.getByRole('article')).toContainText('日月潭晨光')
@@ -223,6 +229,14 @@ test('the public overview is readable on phones and leaves the race menu usable'
   }
   await act(page, 'solo').click()
   await expect(about).toBeHidden()
+  await expect(page.locator('.race-tip')).toBeHidden()
+})
+
+test('the main menu links directly to shared-keyboard controls', async ({ page }) => {
+  await page.getByRole('link', { name: /雙人分割畫面教學/ }).click()
+  await expect(page).toHaveURL(/race-guide\.html#players$/)
+  await expect(page.locator('#players')).toBeInViewport()
+  await expect(page.getByRole('table')).toContainText('兩人共用鍵盤的按鍵')
 })
 
 test('the overview links to a mobile racing guide with a way back to the main menu', async ({ page }) => {

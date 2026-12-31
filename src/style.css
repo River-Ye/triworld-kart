@@ -106,7 +106,7 @@ h3 svg,
   background:
     linear-gradient(90deg, #02174844 0%, transparent 57%),
     linear-gradient(0deg, #02143799, transparent 18%),
-    url('/cover.png') center center/cover no-repeat;
+    url('/cover.webp') center center/cover no-repeat;
   isolation: isolate;
 }
 .tools {
@@ -986,7 +986,7 @@ summary {
   .home {
     background:
       linear-gradient(0deg, #071942 1%, #0b2e70 36%, transparent 55%),
-      url('/cover.png') 84% top/auto 62% no-repeat,
+      url('/cover.webp') 84% top/auto 62% no-repeat,
       #0a2356;
   }
   .splash {
@@ -1328,6 +1328,41 @@ body:has(.playing .hud:not(.split1) ~ .touch) #game,
 }
 .intro h1 {
   font-size: clamp(28px, 9vw, 68px);
+}
+.race-tip {
+  display: none;
+}
+.home + .race-tip {
+  position: fixed;
+  right: var(--edge);
+  bottom: max(9vh, calc(36px + env(safe-area-inset-bottom)));
+  display: grid;
+  gap: 2px;
+  padding: 8px 14px;
+  border: 2px solid #ffffffa8;
+  border-radius: 14px;
+  color: white;
+  background: #0b2352ea;
+  font-size: clamp(13px, 1.2vw, 18px);
+  text-decoration: none;
+}
+.race-tip span {
+  color: var(--yellow);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-aspect-ratio: 9/10) {
+  .home:has(+ .race-tip) .splash {
+    bottom: max(10vh, calc(max(env(safe-area-inset-bottom), 2vh) + 74px));
+  }
+  .home + .race-tip {
+    bottom: calc(max(env(safe-area-inset-bottom), 2vh) + 21px);
+    right: 50%;
+    transform: translateX(50%);
+    display: flex;
+    gap: 10px;
+    white-space: nowrap;
+  }
 }
 .tools .about-trigger {
   display: inline-flex;

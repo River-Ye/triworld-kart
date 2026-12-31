@@ -4,6 +4,8 @@ test('offline reload, timed lap, record and recovery after restart', async ({ pa
   test.setTimeout(180000)
   await page.goto('/')
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 })
+  expect(await page.evaluate(async () => !!(await caches.match('./cover.webp')))).toBe(true)
+  expect(await page.evaluate(async () => !!(await caches.match('./cover.png')))).toBe(false)
   await context.setOffline(true)
   await page.reload()
   const act = (action: string) => page.locator('[data-act="' + action + '"]')

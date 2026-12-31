@@ -7,7 +7,7 @@ body, h1, h2, p, dd { margin: 0 }
 .wrap { width: min(760px, 90%); margin: auto }
 header {
   color: white;
-  background: linear-gradient(90deg, #081e43f5, #081e4399 58%, #081e430d), #102349 url('./cover.png') center 31% / cover;
+  background: linear-gradient(90deg, #081e43f5, #081e4399 58%, #081e430d), #102349 url('./cover.webp') center 31% / cover;
   padding: 24px 0 clamp(32px, 5vw, 68px);
   border-bottom: 5px solid #ffda25;
 }
@@ -42,7 +42,7 @@ thead { color: white; background: #102349 }
 .play { margin: 36px auto 64px; max-width: 320px; padding: 6px; background: #ffda25; box-shadow: 0 4px #e6ab01 }
 @media (max-width: 540px) {
   :root { font-size: 16px }
-  header { background-image: linear-gradient(#081e4399, #081e43df), url('./cover.png') }
+  header { background-image: linear-gradient(#081e4399, #081e43df), url('./cover.webp') }
   nav { gap: 6px }
   nav a { flex: 1 }
 }

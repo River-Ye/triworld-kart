@@ -10,7 +10,7 @@
     <title>三界卡丁車 Triworld Kart｜免費 3D 賽車遊戲，支援雙人分割畫面</title>
     <meta
       name="description"
-      content="用手機或電腦瀏覽器玩《三界卡丁車》，免安裝 App。挑戰 30 條賽道，在日月潭甩尾過彎、用渦輪瓶超車。可單人挑戰 AI、同機 2 到 4 人分割畫面，或連上同一個 Wi-Fi，最多 12 人同場競速。"
+      content="用電腦或手機瀏覽器免費玩《三界卡丁車》，免安裝。選「本機多人」就能共用一把鍵盤，雙人分割畫面對戰。也能在 30 條賽道單人挑戰 AI，或連上同一個 Wi-Fi，最多 12 人同場競速。"
     />
     <link rel="canonical" href="https://kart.riverye.com/" />
     <meta property="og:type" content="website" />
@@ -19,7 +19,7 @@
     <meta property="og:title" content="三界卡丁車 Triworld Kart｜免費 3D 賽車遊戲，支援雙人分割畫面" />
     <meta
       property="og:description"
-      content="用手機或電腦瀏覽器玩《三界卡丁車》，免安裝 App。挑戰 30 條賽道，在日月潭甩尾過彎、用渦輪瓶超車。可單人挑戰 AI、同機 2 到 4 人分割畫面，或連上同一個 Wi-Fi，最多 12 人同場競速。"
+      content="用電腦或手機瀏覽器免費玩《三界卡丁車》，免安裝。選「本機多人」就能共用一把鍵盤，雙人分割畫面對戰。也能在 30 條賽道單人挑戰 AI，或連上同一個 Wi-Fi，最多 12 人同場競速。"
     />
     <meta property="og:url" content="https://kart.riverye.com/" />
     <meta property="og:image" content="https://kart.riverye.com/cover.png" />
@@ -31,7 +31,7 @@
     <link rel="icon" href="./favicon-32.png" type="image/png" sizes="32x32" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" sizes="any" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" sizes="180x180" />
-    <link rel="preload" as="image" href="./cover.png" />
+    <link rel="preload" as="image" type="image/webp" href="./cover.webp" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -53,7 +53,7 @@
             "url": "https://kart.riverye.com/",
             "isPartOf": { "@id": "https://kart.riverye.com/#site" },
             "image": "https://kart.riverye.com/cover.png",
-            "description": "用手機或電腦瀏覽器玩《三界卡丁車》，免安裝 App。挑戰 30 條賽道，在日月潭甩尾過彎、用渦輪瓶超車。可單人挑戰 AI、同機 2 到 4 人分割畫面，或連上同一個 Wi-Fi，最多 12 人同場競速。",
+            "description": "用電腦或手機瀏覽器免費玩《三界卡丁車》，免安裝。選「本機多人」就能共用一把鍵盤，雙人分割畫面對戰。也能在 30 條賽道單人挑戰 AI，或連上同一個 Wi-Fi，最多 12 人同場競速。",
             "inLanguage": "zh-Hant",
             "isAccessibleForFree": true,
             "genre": "賽車",
@@ -77,6 +77,10 @@
         </noscript>
       </div>
     </main>
+    <a class="race-tip" href="./race-guide.html#players">
+      免費 3D 網頁賽車
+      <span>雙人分割畫面教學 →</span>
+    </a>
     <dialog id="about" aria-labelledby="about-title">
       <form method="dialog">
         <article>
@@ -97,8 +101,8 @@
           </p>
           <h3>雙人或多人對戰怎麼開？</h3>
           <p>
-            同一台電腦選「本機多人」，支援 2 到 4 人分割畫面。想要雙人單挑，把「AI 補位」設為「只限真人」。分開用手機或電腦時，連上同一個
-            Wi-Fi，選「區網對戰」開房或加入，最多 12 人。
+            選「本機多人」就能在同一台電腦上玩 2 到 4 人分割畫面。兩人共用一把鍵盤時，P1 按 ↑、P2 按 W 加速。
+            想單挑，把「AI 補位」設為「只限真人」。各用一台裝置時，連上同一個 Wi-Fi，選「區網對戰」，最多 12 人。
           </p>
           <p id="guide-link"><a href="./race-guide.html">甩尾與雙人對戰攻略</a></p>
           <button>回到主選單</button>
@@ -109,7 +113,10 @@
     <div id="toast" role="status"></div>
     <script>
       // The packaged Mac app blocks navigation away from its local game window.
-      if (location.protocol === 'file:') document.getElementById('guide-link').remove()
+      if (location.protocol === 'file:') {
+        document.getElementById('guide-link').remove()
+        document.querySelector('.race-tip').remove()
+      }
     </script>
     <script type="module" src="./src/main.ts"></script>
   </body>
