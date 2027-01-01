@@ -69,6 +69,7 @@ export type Car = Point & {
 }
 export type State = {
   config: Config
+  leadPace: number | null
   cars: Car[]
   time: number
   done: boolean
@@ -291,6 +292,7 @@ export function createRace(config: Config): State {
   })
   return {
     config,
+    leadPace: t.radius || config.mode === 'time' ? null : fastestBot(config),
     cars,
     time: -3,
     done: false,
@@ -489,9 +491,25 @@ function fire(s: State, i: number, t: Track, observe?: ItemObserver) {
   hit(s, i, j, arena ? 0.66 : 0.75, arena, item, observe)
 }
 
-// Each red/blue pair shares one of six profiles. Preserve the 0..11 range,
-// mean 5.5 and two non-drifting profiles per team from the solo AI roster.
+// Each red/blue pair shares one of six base profiles, preserving the solo pace range and mean.
 const teamPaces = [0, 7, 2, 9, 4, 11]
+function botPace({ mode, track }: Config, i: number) {
+  if (mode === 'team') return teamPaces[(Math.floor(i / 2) + track) % teamPaces.length]
+  return mode === 'time' ? 0 : (i * 7 + track * 5) % 12
+}
+
+// Pick the lowest pace number on the starting grid, never the current race leader.
+// A human may occupy the fastest slot. Matching red/blue bots share the upgrade.
+function fastestBot(config: Config) {
+  let best: number | null = null
+  for (const [i, driver] of config.drivers.entries()) {
+    if (!driver.ai) continue
+    const pace = botPace(config, i)
+    if (best === null || pace < best) best = pace
+  }
+  return best
+}
+
 function bot(s: State, t: Track, c: Car, i: number): Input {
   if (t.radius) {
     const j = seek(s, i, true)
@@ -506,27 +524,27 @@ function bot(s: State, t: Track, c: Car, i: number): Input {
   const road = frames[s.config.track]
   const h = road[ahead],
     p = t.points[ahead]
+  const pace = botPace(s.config, i)
+  const lead = pace === s.leadPace
   const bend = abs(diff(h.angle, road[c.at].angle))
   const lane =
-    (((i % 3) - 1) * 3.45 + 0.64 * Math.sin(i * 2 + s.time * 0.6)) * clamp(1 - bend * 0.76, 0.36, 1)
+    (((i % 3) - 1) * 3.45 + 0.64 * Math.sin(i * 2 + s.time * 0.6)) *
+    clamp(1 - bend * (lead ? 0.95 : 0.76), 0.36, 1)
   const a = diff(Math.atan2(p.x + h.x * lane - c.x, p.z + h.z * lane - c.z), c.angle)
   const turn = clamp(-a * 3.4, -1, 1)
   // Rotate the pacing and cornering personalities by circuit, independently of the driver's artwork.
-  const team = s.config.mode === 'team'
-  const phase = team ? Math.floor(i / 2) : i
-  const pace = team
-    ? teamPaces[(phase + s.config.track) % teamPaces.length]
-    : s.config.mode === 'time'
-      ? 0
-      : (i * 7 + s.config.track * 5) % 12
-  const max = 31 - pace * 0.62 - Math.min(16, bend * 14) + 2 * Math.sin(phase + s.time * 0.23)
+  const phase = s.config.mode === 'team' ? Math.floor(i / 2) : i
+  // Carry a little more speed through gentle bends, drift earlier and save turbo for the exit.
+  const target = 31 - pace * 0.62 - Math.min(16, bend * 14) + (lead ? clamp(1.2 - bend, 0, 0.9) : 0)
+  const max = target + 2 * Math.sin(phase + s.time * 0.23)
   const gas = c.speed < max || c.boost > 0
+  const saveTurbo = lead && c.item === '渦輪瓶' && bend > 0.45 && s.time - c.itemAt < 1.4
   return {
     turn,
     gas,
     brake: !gas && c.speed > max + 4,
-    drift: abs(a) > 0.28 && abs(a) < 1.2 && pace % 3 !== 1,
-    use: shouldUse(s, c, i, false),
+    drift: abs(a) > (lead ? 0.21 : 0.28) && abs(a) < 1.2 && (lead || pace % 3 !== 1),
+    use: !saveTurbo && shouldUse(s, c, i, false),
     reset: false,
   }
 }
